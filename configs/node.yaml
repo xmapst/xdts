@@ -7,6 +7,10 @@ spec:
     # 跨主机部署时改为节点可达的地址，首次启动会自动生成证书。
     advertise: tls://127.0.0.1:2088
     managers: tls://127.0.0.1:2088
+    # 省略时采用 Manager 下发的策略。显式设置可选 auto、prefer、required。
+    # relayPolicy: required
+    # relays:
+    #   - relay-node-id
   node:
     id: node-1
     name: node-1

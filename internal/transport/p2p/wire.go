@@ -44,6 +44,7 @@ func (view *networkView) toWire() *transportv1alpha1.NetworkView {
 		return nil
 	}
 	out := &transportv1alpha1.NetworkView{Version: view.Version, Self: view.Self.toWire()}
+	out.Self.RelayPolicy, out.Self.Relays = view.Self.RelayPolicy, view.Self.Relays
 	for _, p := range view.Members {
 		out.Members = append(out.Members, &transportv1alpha1.MeshMember{ObservedAddress: p.Observed, RelayOnly: p.RelayOnly, RelayActive: p.Active, RelayCapacity: p.Capacity, DeviceId: p.DeviceID, Id: p.ID, Address: p.Address, Fingerprint: p.Fingerprint, Anchor: p.Anchor, Relay: p.Relay})
 	}
@@ -216,6 +217,7 @@ func networkFromWire(m *transportv1alpha1.NetworkView) *networkView {
 		return nil
 	}
 	view := &networkView{Version: m.GetVersion(), Self: principalFromWire(m.GetSelf())}
+	view.Self.RelayPolicy, view.Self.Relays = m.GetSelf().GetRelayPolicy(), m.GetSelf().GetRelays()
 	for _, p := range m.GetMembers() {
 		view.Members = append(view.Members, mesh.Peer{Observed: p.GetObservedAddress(), RelayOnly: p.GetRelayOnly(), Active: p.GetRelayActive(), Capacity: p.GetRelayCapacity(), DeviceID: p.GetDeviceId(), ID: p.GetId(), Address: p.GetAddress(), Fingerprint: p.GetFingerprint(), Anchor: p.GetAnchor(), Relay: p.GetRelay()})
 	}

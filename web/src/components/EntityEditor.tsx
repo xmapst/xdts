@@ -80,7 +80,11 @@ export function EntityEditor(props: EditorProps) {
 
 function ResourceEditor({ resource, entity, creating, onClose, onSaved }: EditorProps) {
   const [draft, setDraft] = useState(() => {
-    const initial = 'advertise' in entity && /\.xdts\.invalid:\d+$/.test(entity.advertise) ? { ...entity, advertise: '' } : entity
+    const initial = 'advertise' in entity ? {
+      ...entity,
+      advertise: /\.xdts\.invalid:\d+$/.test(entity.advertise) ? '' : entity.advertise,
+      relay_policy: entity.relay_policy || 'auto',
+    } : entity
     return creating ? creationDraft(resource, initial, useConsole.getState().snapshot) : initial
   })
   const [review, setReview] = useState<{ result: Entity; title: string; summary: string; warning: string }>()
@@ -184,15 +188,15 @@ function ResourceEditor({ resource, entity, creating, onClose, onSaved }: Editor
       result = { ...result }
       Reflect.deleteProperty(result, 'status')
     }
-    if (resource === 'nodes') {
-      if ('advertise' in result && result.advertise && !result.advertise.includes('://')) {
+    if (resource === 'nodes' && 'advertise' in result) {
+      if (result.advertise && !result.advertise.includes('://')) {
         const address = result.advertise.trim()
         result = {
           ...result,
           advertise: 'tls://' + address + (address.includes(':') && !address.endsWith(']') ? '' : ':2088'),
         }
       }
-      result = { ...result }
+      result = { ...result, relays: result.relay_policy === 'auto' ? [] : result.relays }
       for (const field of ['status', 'last_seen', 'config_revision', 'system']) Reflect.deleteProperty(result, field)
     }
     if (resource === 'pipelines' && 'parameters' in result) {
@@ -223,7 +227,10 @@ function ResourceEditor({ resource, entity, creating, onClose, onSaved }: Editor
     }
     const validation = validateDraft(resource, result, creating)
     if (validation) {
-      if ((validation === text.nodeAddressInvalid || validation === text.nodeListenInvalid) && advancedSettings.current) {
+      if (
+        [text.nodeAddressInvalid, text.nodeListenInvalid, text.nodeRelayPolicyInvalid, text.nodeRelaysRequired].includes(validation) &&
+        advancedSettings.current
+      ) {
         advancedSettings.current.open = true
       }
       setError(validation)
@@ -373,7 +380,7 @@ function ResourceEditor({ resource, entity, creating, onClose, onSaved }: Editor
             const label = referenceLabel(snapshot, field.resource!, item.id)
             return { value: item.id, label: running ? `${label}（同步中）` : label, disabled: running }
           })
-        : (field.options?.map((option) => ({ value: option, label: text.options[option] ?? option, disabled: false })) ?? [])
+        : (field.options?.map((option) => ({ value: option, label: field.optionLabels?.[option] ?? text.options[option] ?? option, disabled: false })) ?? [])
       if (resource === 'users' && field.path === 'role') {
         options.push(...snapshot.roles.map((role) => ({ value: role.id, label: role.name, disabled: false })))
       }
@@ -406,6 +413,34 @@ function ResourceEditor({ resource, entity, creating, onClose, onSaved }: Editor
             </option>
           ))}
         </select>
+      )
+    } else if (field.kind === 'nodes') {
+      const selected: string[] = Array.isArray(value) ? value : []
+      const candidates = snapshot.nodes.filter((node) => node.id !== entity.id && (node.enabled || selected.includes(node.id)))
+      const missing = selected.filter((id) => !candidates.some((node) => node.id === id))
+      const options = [
+        ...candidates.map((node) => ({ id: node.id, name: node.name, available: node.enabled })),
+        ...missing.map((id) => ({ id, name: id, available: false })),
+      ]
+      input = (
+        <div className="receiver-options" role="group" aria-labelledby={`${id}-label`} aria-describedby={common['aria-describedby']}>
+          {options.length === 0 && <p className="callout">{text.nodeRelaysEmpty}</p>}
+          {options.map(({ id, name, available }) => {
+            const checked = selected.includes(id)
+            return (
+              <label key={id} className={`receiver-option${checked ? ' is-selected' : ''}${available ? '' : ' is-missing'}`}>
+                <input
+                  type="checkbox"
+                  checked={checked}
+                  disabled={common.disabled}
+                  onChange={(event) => update(field.path, event.target.checked ? [...selected, id] : selected.filter((item) => item !== id))}
+                />
+                <span>{name}</span>
+                {!available && <span className="receiver-kind">{text.nodeRelayUnavailable}</span>}
+              </label>
+            )
+          })}
+        </div>
       )
     } else if (field.kind === 'columns') {
       const columns: ColumnPair[] = Array.isArray(value) ? (value as ColumnPair[]) : []
@@ -500,11 +535,11 @@ function ResourceEditor({ resource, entity, creating, onClose, onSaved }: Editor
     }
     return (
       <div
-        className={`form-field ${field.multiline || ['textarea', 'columns', 'properties', 'json', 'references'].includes(field.kind ?? '') ? 'full-width' : ''}`}
+        className={`form-field ${field.multiline || ['textarea', 'columns', 'properties', 'json', 'references', 'nodes'].includes(field.kind ?? '') ? 'full-width' : ''}`}
         key={field.path}
       >
         {field.kind !== 'boolean' && field.kind !== 'columns' && (
-          <label htmlFor={field.kind === 'properties' || field.kind === 'references' ? undefined : id}>
+          <label id={`${id}-label`} htmlFor={field.kind === 'properties' || field.kind === 'references' || field.kind === 'nodes' ? undefined : id}>
             {field.label}
             {common.required && <span className="required"> *</span>}
           </label>
@@ -516,14 +551,13 @@ function ResourceEditor({ resource, entity, creating, onClose, onSaved }: Editor
     )
   }
 
-  const fields = definitions[resource].fields
+  const fields = definitions[resource].fields.filter((field) => field.visible?.(draft) ?? true)
   const groups = new Map<string, Field[]>()
   const advanced = new Map<string, Field[]>()
   for (const field of fields) {
     let title = field.section ?? text.basic
     let optional = false
     if (resource === 'nodes' && field.path !== 'name') {
-      if (['advertise', 'listen'].includes(field.path)) title = '网络选项'
       optional = true
     }
     if (resource === 'channels' && field.path !== 'name') {

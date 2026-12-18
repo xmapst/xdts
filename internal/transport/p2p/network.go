@@ -95,6 +95,9 @@ func (n *peerNetwork) validate(view networkView) error {
 	if view.Self.ID != n.id || view.Self.Manager || !metav1.ValidID(view.Self.ID) {
 		return errForbidden
 	}
+	if err := mesh.ValidateRelayPolicy(n.id, view.Self.RelayPolicy, view.Self.Relays); err != nil {
+		return errInvalid
+	}
 	seen := map[string]bool{}
 	for _, peer := range view.Peers {
 		if !peer.valid() || seen[peer.Principal.ID] {
@@ -193,6 +196,7 @@ func (p Principal) clone() Principal {
 	p.LoadPipelines = slices.Clone(p.LoadPipelines)
 	p.LeasePipelines = slices.Clone(p.LeasePipelines)
 	p.PeerRoutes = slices.Clone(p.PeerRoutes)
+	p.Relays = slices.Clone(p.Relays)
 	authorities := make(map[string]string, len(p.Authorities))
 	maps.Copy(authorities, p.Authorities)
 	p.Authorities = authorities

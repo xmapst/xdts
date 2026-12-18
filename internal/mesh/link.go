@@ -104,11 +104,12 @@ func (n *Node) acceptTLS(conn *tls.Conn, via, expected string) error {
 	n.mu.Lock()
 	p := n.byDeviceLocked(id)
 	self := n.deviceID()
+	allowed := n.routeAllowedLocked(p, via)
 	n.mu.Unlock()
 	if expected != "" && expected != p.DeviceID {
 		return ErrPeer
 	}
-	if !p.verified(state) || cfg.ClientCAs == nil {
+	if !allowed || !p.verified(state) || cfg.ClientCAs == nil {
 		return ErrPeer
 	}
 	// The outer listener may have started its handshake with older roots.
@@ -137,7 +138,7 @@ func (n *Node) attach(conn *tls.Conn, p Peer, outbound bool, generation uint64, 
 	config.StreamCloseTimeout = 5 * time.Second
 	config.LogOutput = io.Discard
 	n.mu.Lock()
-	if n.ctx.Err() != nil || generation != n.generation || n.members[p.ID] != p || via != "" && !n.members[via].Relay {
+	if n.ctx.Err() != nil || generation != n.generation || n.members[p.ID] != p || via != "" && !n.members[via].Relay || !n.routeAllowedLocked(p, via) {
 		n.mu.Unlock()
 		return ErrPeer
 	}
@@ -212,7 +213,7 @@ func (n *Node) serve(l *link) {
 
 func (n *Node) direct(ctx context.Context, p Peer) *link {
 	n.mu.Lock()
-	if n.members[p.ID] != p {
+	if n.members[p.ID] != p || !n.routeAllowedLocked(p, "") {
 		n.mu.Unlock()
 		return nil
 	}

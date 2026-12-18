@@ -89,7 +89,9 @@ func (m *Manager) peerPrincipal(id string) p2p.Principal {
 	principal := p2p.Principal{ID: id, Revision: m.state.Snapshot.Revision, Authorities: map[string]string{}}
 	index := slices.IndexFunc(m.state.Snapshot.Nodes, func(node *corev1alpha1.Node) bool { return node.Id == id })
 	if index >= 0 {
-		principal.Endpoint = m.state.Snapshot.Nodes[index].Advertise
+		node := m.state.Snapshot.Nodes[index]
+		principal.Endpoint = node.Advertise
+		principal.RelayPolicy, principal.Relays = node.RelayPolicy, slices.Clone(node.Relays)
 		// The key that the node was issued a certificate for, which is the only one that the peers
 		// accept as the node's. A node that was not issued one, or whose credentials were reset, has
 		// none, and is in no view.

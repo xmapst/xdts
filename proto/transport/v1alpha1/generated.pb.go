@@ -745,6 +745,8 @@ type Principal struct {
 	LeasePipelines  []string               `protobuf:"bytes,9,rep,name=lease_pipelines,json=leasePipelines,proto3" json:"lease_pipelines,omitempty"`
 	LoadPipelines   []string               `protobuf:"bytes,10,rep,name=load_pipelines,json=loadPipelines,proto3" json:"load_pipelines,omitempty"`
 	PeerRoutes      []string               `protobuf:"bytes,11,rep,name=peer_routes,json=peerRoutes,proto3" json:"peer_routes,omitempty"`
+	RelayPolicy     string                 `protobuf:"bytes,12,opt,name=relay_policy,json=relayPolicy,proto3" json:"relay_policy,omitempty"`
+	Relays          []string               `protobuf:"bytes,13,rep,name=relays,proto3" json:"relays,omitempty"`
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
@@ -852,6 +854,20 @@ func (x *Principal) GetLoadPipelines() []string {
 func (x *Principal) GetPeerRoutes() []string {
 	if x != nil {
 		return x.PeerRoutes
+	}
+	return nil
+}
+
+func (x *Principal) GetRelayPolicy() string {
+	if x != nil {
+		return x.RelayPolicy
+	}
+	return ""
+}
+
+func (x *Principal) GetRelays() []string {
+	if x != nil {
+		return x.Relays
 	}
 	return nil
 }
@@ -2338,7 +2354,7 @@ const file_proto_transport_v1alpha1_generated_proto_rawDesc = "" +
 	"\apeer_id\x18\x01 \x01(\tR\x06peerId\x12\x10\n" +
 	"\x03via\x18\x02 \x01(\tR\x03via\x12\x18\n" +
 	"\astreams\x18\x03 \x01(\rR\astreams\x12\x15\n" +
-	"\x06rtt_us\x18\x04 \x01(\rR\x05rttUs\"\x9e\x04\n" +
+	"\x06rtt_us\x18\x04 \x01(\rR\x05rttUs\"\xd9\x04\n" +
 	"\tPrincipal\x12\x1a\n" +
 	"\bendpoint\x18\x01 \x01(\tR\bendpoint\x12\x0e\n" +
 	"\x02id\x18\x02 \x01(\tR\x02id\x12\x18\n" +
@@ -2352,7 +2368,9 @@ const file_proto_transport_v1alpha1_generated_proto_rawDesc = "" +
 	"\x0eload_pipelines\x18\n" +
 	" \x03(\tR\rloadPipelines\x12\x1f\n" +
 	"\vpeer_routes\x18\v \x03(\tR\n" +
-	"peerRoutes\x1a>\n" +
+	"peerRoutes\x12!\n" +
+	"\frelay_policy\x18\f \x01(\tR\vrelayPolicy\x12\x16\n" +
+	"\x06relays\x18\r \x03(\tR\x06relays\x1a>\n" +
 	"\x10AuthoritiesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x9c\x01\n" +

@@ -11,7 +11,8 @@ import (
 	"time"
 )
 
-const streamALPN = "xdts-stream/1"
+// StreamALPN identifies the end-to-end TLS session on a multiplexed mesh stream.
+const StreamALPN = "xdts-stream/1"
 
 // Conn is an end-to-end authenticated byte stream, including on relayed paths.
 type Conn struct {
@@ -51,7 +52,7 @@ func (n *Node) track(t *tls.Conn, l *link, p Peer) (*Conn, error) {
 	return c, nil
 }
 
-// DialContext opens a stream to a member by ID, preferring a direct connection.
+// DialContext opens a stream to a member using the mesh routing policy.
 func (n *Node) DialContext(ctx context.Context, network, id string) (net.Conn, error) {
 	if network != "mesh" {
 		return nil, net.UnknownNetworkError(network)
@@ -59,8 +60,8 @@ func (n *Node) DialContext(ctx context.Context, network, id string) (net.Conn, e
 	return n.DialPeer(ctx, id)
 }
 
-// DialPeer never changes the path of an established stream. A newly available
-// direct connection takes precedence on the next dial.
+// DialPeer opens a stream on an available link or dials a new route under the
+// current policy. Established streams remain on their original links.
 func (n *Node) DialPeer(ctx context.Context, id string) (net.Conn, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -70,6 +71,7 @@ func (n *Node) DialPeer(ctx context.Context, id string) (net.Conn, error) {
 	defer cancel()
 	n.mu.Lock()
 	p, ok := n.members[id]
+	policy := n.policyForLocked(p)
 	n.mu.Unlock()
 	if n.ctx.Err() != nil {
 		return nil, net.ErrClosed
@@ -77,9 +79,15 @@ func (n *Node) DialPeer(ctx context.Context, id string) (net.Conn, error) {
 	if !ok {
 		return nil, ErrPeer
 	}
-	l := n.direct(ctx, p)
-	if l == nil {
-		l = n.fallback(ctx, p)
+	var l *link
+	if policy.mode == RelayPrefer || policy.mode == RelayRequired {
+		l = n.fallback(ctx, p, policy.relays, nil)
+	}
+	if l == nil && policy.mode != RelayRequired {
+		l = n.direct(ctx, p)
+		if l == nil {
+			l = n.fallback(ctx, p, nil, policy.relays)
+		}
 	}
 	// A crossed dial may supersede a link while opening the first stream.
 	// Retry once only on its authenticated replacement, before handing any
@@ -112,12 +120,22 @@ func (n *Node) DialPeer(ctx context.Context, id string) (net.Conn, error) {
 	return nil, ErrRoute
 }
 
-func (n *Node) relays(target string) []*link {
+// A non-empty selection limits candidates to those dedicated relays, in order.
+// Automatic selection ranks other usable relays after explicit attempts.
+func (n *Node) relays(target string, selected, excluded []string) []*link {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	var links []*link
+	if len(selected) != 0 {
+		for _, id := range selected {
+			if l := n.dedicatedRelayLocked(id); id != target && l != nil {
+				links = append(links, l)
+			}
+		}
+		return links
+	}
 	for id, l := range n.links {
-		if l.via == "" && id != target && l.peer.Relay && !l.IsClosed() {
+		if l.via == "" && id != target && l.peer.Relay && !l.IsClosed() && !(l.peer.RelayOnly && slices.Contains(excluded, id)) {
 			links = append(links, l)
 		}
 	}
@@ -204,12 +222,12 @@ func (n *Node) open(ctx context.Context, l *link, p Peer) (*Conn, error) {
 	_ = raw.SetDeadline(deadline)
 	stop := context.AfterFunc(bounded, func() { _ = raw.SetDeadline(time.Now()) })
 	defer stop()
-	secured := tls.Client(raw, n.clientConfig(p, streamALPN))
+	secured := tls.Client(raw, n.clientConfig(p, StreamALPN))
 	if err = secured.HandshakeContext(bounded); err != nil {
 		return nil, err
 	}
 	state := secured.ConnectionState()
-	if state.NegotiatedProtocol != streamALPN || !p.verified(state) {
+	if state.NegotiatedProtocol != StreamALPN || !p.verified(state) {
 		return nil, ErrPeer
 	}
 	// TLS 1.3 clients can finish before the server verifies their certificate.
@@ -234,7 +252,7 @@ func (n *Node) receive(l *link, raw net.Conn) {
 	_ = raw.SetDeadline(time.Now().Add(routeTimeout))
 	p := l.peer
 	cfg := n.cfg.TLS().Clone()
-	cfg.NextProtos = []string{streamALPN}
+	cfg.NextProtos = []string{StreamALPN}
 	cfg.ClientAuth = tls.RequireAndVerifyClientCert
 	cfg.MinVersion = tls.VersionTLS13
 	secured := tls.Server(raw, cfg)
@@ -242,7 +260,7 @@ func (n *Node) receive(l *link, raw net.Conn) {
 		return
 	}
 	state := secured.ConnectionState()
-	if state.NegotiatedProtocol != streamALPN || !p.verified(state) {
+	if state.NegotiatedProtocol != StreamALPN || !p.verified(state) {
 		return
 	}
 	c, err := n.track(secured, l, p)

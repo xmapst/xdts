@@ -3,12 +3,37 @@ package resources
 import (
 	"bytes"
 	"encoding/json"
+	"slices"
 	"testing"
 
 	apiv1alpha1 "xdts.io/mysql/proto/api/v1alpha1"
 	corev1alpha1 "xdts.io/mysql/proto/core/v1alpha1"
 	runtimev1alpha1 "xdts.io/mysql/proto/runtime/v1alpha1"
 )
+
+func TestVersionedNodeRelayPolicy(t *testing.T) {
+	catalog := NewCatalog()
+	node := &corev1alpha1.Node{Id: "node", Name: "Node", RelayPolicy: "required", Relays: []string{"relay-a", "relay-b"}}
+	doc, err := catalog.Encode("nodes", node)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(body, []byte(`"relayPolicy":"required"`)) || !bytes.Contains(body, []byte(`"relays":["relay-a","relay-b"]`)) {
+		t.Fatalf("relay configuration missing from node spec: %s", body)
+	}
+	input, err := catalog.Decode(&runtimev1alpha1.Request{Resource: "nodes", Action: "update", Id: node.Id, Body: body})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := input.Value.(*corev1alpha1.Node)
+	if got.GetRelayPolicy() != node.RelayPolicy || !slices.Equal(got.GetRelays(), node.Relays) {
+		t.Fatalf("decoded relay policy %q and relays %v", got.GetRelayPolicy(), got.GetRelays())
+	}
+}
 
 func TestCommandIdentityIsAssignedByManager(t *testing.T) {
 	catalog := NewCatalog()

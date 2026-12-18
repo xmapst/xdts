@@ -5,7 +5,9 @@ export type Role = string
 export type Access = 'read' | 'write'
 export interface AccessRole { id: string; name: string; description: string; permissions: Partial<Record<Page, Access>> }
 export interface SystemInfo { os: string; architecture: string; version: string; cpus: number; goroutines: number; uptime_seconds: number; workers: number; heap_alloc: number; heap_sys: number; capabilities?: string[] }
-export interface Node { system?: SystemInfo; id: string; name: string; description: string; enabled: boolean; advertise: string; listen: string; status: string; last_seen: string; config_revision: number }
+export const nodeRelayPolicies = ['auto', 'prefer', 'required'] as const
+export type NodeRelayPolicy = typeof nodeRelayPolicies[number]
+export interface Node { system?: SystemInfo; id: string; name: string; description: string; enabled: boolean; advertise: string; listen: string; relay_policy?: NodeRelayPolicy; relays?: string[]; status: string; last_seen: string; config_revision: number }
 export interface DataSource { id: string; node_id: string; name: string; host: string; port: number; database?: string; username: string; password?: string; charset: string; tls: boolean; properties?: Record<string, string>; description: string }
 export interface TableConfig { schema: string; name: string; key_columns: string[] }
 export interface ColumnPair { source_table: string; target_table: string; source: string; target: string; match_mode?: 'EXACT' | 'REGEX' }

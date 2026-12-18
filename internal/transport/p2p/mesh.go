@@ -11,13 +11,24 @@ import (
 
 // publishMembers updates transport identities while keeping pipeline grants in the business directory.
 func (b *Bus) publishMembers(d peerDirectory) {
-	if err := b.mesh.Update(d.view.Version, d.view.Members); err != nil && b.ctx.Err() == nil {
+	policy, relays := b.config.RelayPolicy, b.config.Relays
+	if policy == "" {
+		policy, relays = d.view.Self.RelayPolicy, d.view.Self.Relays
+	}
+	if b.principal.Manager || b.config.relayOnly {
+		policy, relays = "", nil
+	}
+	if err := b.mesh.UpdateWithRelayPolicy(d.view.Version, d.view.Members, policy, relays); err != nil && b.ctx.Err() == nil {
 		slog.Error("mesh directory rejected", slog.Uint64("version", d.view.Version), slog.String("error_code", "DISCOVERY_INVALID"))
 	}
 }
 
 func (b *Bus) setupMesh() {
-	b.mesh = mesh.New(mesh.Config{ID: b.principal.ID, Relay: true, TLS: b.local.config})
+	config := mesh.Config{ID: b.principal.ID, Relay: true, TLS: b.local.config}
+	if !b.principal.Manager && !b.config.relayOnly {
+		config.RelayPolicy, config.Relays = b.config.RelayPolicy, b.config.Relays
+	}
+	b.mesh = mesh.New(config)
 	b.client.mesh = b.mesh
 	if b.network != nil {
 		b.network.publish = b.publishMembers

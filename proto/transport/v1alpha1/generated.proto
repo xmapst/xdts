@@ -139,6 +139,8 @@ message Principal {
   repeated string lease_pipelines = 9;
   repeated string load_pipelines = 10;
   repeated string peer_routes = 11;
+  string relay_policy = 12;
+  repeated string relays = 13;
 }
 
 // NetworkPeer is one peer of a network view: its grants, its address and the fingerprint of

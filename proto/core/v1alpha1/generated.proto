@@ -41,6 +41,10 @@ message Node {
   string advertise = 10;
   string listen = 11;
   reserved 12;
+  // relay_policy controls route selection for connections to other data nodes.
+  string relay_policy = 13;
+  // relays lists the logical IDs of dedicated XDTS relays.
+  repeated string relays = 14;
 }
 
 message DataSource {
@@ -299,6 +303,9 @@ message P2PConfiguration {
   optional string publishTimeout = 4 [(config_key) = "publishTimeout", (omit_empty) = true];
   optional int64 retryLimit = 5 [(config_key) = "retryLimit", (omit_empty) = true];
   reserved 6 to 9;
+  // relayPolicy overrides the policy from the Manager when explicitly set.
+  optional string relayPolicy = 10 [(config_key) = "relayPolicy", (omit_empty) = true];
+  repeated string relays = 11 [(config_key) = "relays", (omit_empty) = true];
 }
 
 // LogConfiguration configures xslog output and owned file rotation.

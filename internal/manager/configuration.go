@@ -101,6 +101,9 @@ func (m *Manager) applyWrite(req *runtimev1alpha1.Request, forceNodeDeletion boo
 			if slices.ContainsFunc(s.Sources, func(source *corev1alpha1.DataSource) bool { return source.NodeId == req.Id }) {
 				return rollback(errors.New("node remains referenced by a data source"))
 			}
+			if slices.ContainsFunc(s.Nodes, func(node *corev1alpha1.Node) bool { return slices.Contains(node.Relays, req.Id) }) {
+				return rollback(errors.New("node remains referenced as a relay"))
+			}
 			for _, node := range old.Snapshot.Nodes {
 				if node.Id == req.Id {
 					if err := m.checkNodeDeletable(node, forceNodeDeletion); err != nil {

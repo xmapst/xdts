@@ -13,6 +13,8 @@ type Principal struct {
 	RelayCapacity   uint32            `json:"relay_capacity,omitempty"`
 	DeviceID        string            `json:"device_id,omitempty"`
 	Relay           bool              `json:"relay,omitempty"`
+	RelayPolicy     string            `json:"relay_policy,omitempty"`
+	Relays          []string          `json:"relays,omitempty"`
 	Endpoint        string            `json:"endpoint,omitempty"`
 	ID              string            `json:"id"`
 	Manager         bool              `json:"manager"`

@@ -154,8 +154,12 @@ type Node struct {
 	System         *SystemInfo            `protobuf:"bytes,9,opt,name=system,proto3" json:"system,omitempty"`
 	Advertise      string                 `protobuf:"bytes,10,opt,name=advertise,proto3" json:"advertise,omitempty"`
 	Listen         string                 `protobuf:"bytes,11,opt,name=listen,proto3" json:"listen,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// relay_policy controls route selection for connections to other data nodes.
+	RelayPolicy string `protobuf:"bytes,13,opt,name=relay_policy,json=relayPolicy,proto3" json:"relay_policy,omitempty"`
+	// relays lists the logical IDs of dedicated XDTS relays.
+	Relays        []string `protobuf:"bytes,14,rep,name=relays,proto3" json:"relays,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Node) Reset() {
@@ -256,6 +260,20 @@ func (x *Node) GetListen() string {
 		return x.Listen
 	}
 	return ""
+}
+
+func (x *Node) GetRelayPolicy() string {
+	if x != nil {
+		return x.RelayPolicy
+	}
+	return ""
+}
+
+func (x *Node) GetRelays() []string {
+	if x != nil {
+		return x.Relays
+	}
+	return nil
 }
 
 type DataSource struct {
@@ -2185,8 +2203,11 @@ type P2PConfiguration struct {
 	Managers       *string                `protobuf:"bytes,3,opt,name=managers,proto3,oneof" json:"managers,omitempty"`
 	PublishTimeout *string                `protobuf:"bytes,4,opt,name=publishTimeout,proto3,oneof" json:"publishTimeout,omitempty"`
 	RetryLimit     *int64                 `protobuf:"varint,5,opt,name=retryLimit,proto3,oneof" json:"retryLimit,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// relayPolicy overrides the policy from the Manager when explicitly set.
+	RelayPolicy   *string  `protobuf:"bytes,10,opt,name=relayPolicy,proto3,oneof" json:"relayPolicy,omitempty"`
+	Relays        []string `protobuf:"bytes,11,rep,name=relays,proto3" json:"relays,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *P2PConfiguration) Reset() {
@@ -2252,6 +2273,20 @@ func (x *P2PConfiguration) GetRetryLimit() int64 {
 		return *x.RetryLimit
 	}
 	return 0
+}
+
+func (x *P2PConfiguration) GetRelayPolicy() string {
+	if x != nil && x.RelayPolicy != nil {
+		return *x.RelayPolicy
+	}
+	return ""
+}
+
+func (x *P2PConfiguration) GetRelays() []string {
+	if x != nil {
+		return x.Relays
+	}
+	return nil
 }
 
 // LogConfiguration configures xslog output and owned file rotation.
@@ -2693,7 +2728,7 @@ const file_proto_core_v1alpha1_generated_proto_rawDesc = "" +
 	"\aworkers\x18\b \x01(\x03R\aworkers\x12\x18\n" +
 	"\aversion\x18\t \x01(\tR\aversion\x12\"\n" +
 	"\fcapabilities\x18\n" +
-	" \x03(\tR\fcapabilities\"\xe3\x02\n" +
+	" \x03(\tR\fcapabilities\"\x9e\x03\n" +
 	"\x04Node\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12 \n" +
@@ -2705,7 +2740,9 @@ const file_proto_core_v1alpha1_generated_proto_rawDesc = "" +
 	"\x06system\x18\t \x01(\v2-.xdts.io.mysql.proto.core.v1alpha1.SystemInfoR\x06system\x12\x1c\n" +
 	"\tadvertise\x18\n" +
 	" \x01(\tR\tadvertise\x12\x16\n" +
-	"\x06listen\x18\v \x01(\tR\x06listenJ\x04\b\f\x10\r\"\x95\x03\n" +
+	"\x06listen\x18\v \x01(\tR\x06listen\x12!\n" +
+	"\frelay_policy\x18\r \x01(\tR\vrelayPolicy\x12\x16\n" +
+	"\x06relays\x18\x0e \x03(\tR\x06relaysJ\x04\b\f\x10\r\"\x95\x03\n" +
 	"\n" +
 	"DataSource\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
@@ -2922,7 +2959,7 @@ const file_proto_core_v1alpha1_generated_proto_rawDesc = "" +
 	"\x15NodeConfigurationSpec\x12N\n" +
 	"\x03p2p\x18\x04 \x01(\v23.xdts.io.mysql.proto.core.v1alpha1.P2PConfigurationB\a\xca\xf3\x18\x03p2pR\x03p2p\x12R\n" +
 	"\x03log\x18\x02 \x01(\v23.xdts.io.mysql.proto.core.v1alpha1.LogConfigurationB\v\xca\xf3\x18\x03log\xd0\xf3\x18\x01R\x03log\x12N\n" +
-	"\x04node\x18\x03 \x01(\v20.xdts.io.mysql.proto.core.v1alpha1.NodeBootstrapB\b\xca\xf3\x18\x04nodeR\x04nodeJ\x04\b\x01\x10\x02R\x04amqp\"\xc9\x02\n" +
+	"\x04node\x18\x03 \x01(\v20.xdts.io.mysql.proto.core.v1alpha1.NodeBootstrapB\b\xca\xf3\x18\x04nodeR\x04nodeJ\x04\b\x01\x10\x02R\x04amqp\"\xbd\x03\n" +
 	"\x10P2PConfiguration\x12\"\n" +
 	"\x06listen\x18\x01 \x01(\tB\n" +
 	"\xca\xf3\x18\x06listenR\x06listen\x12+\n" +
@@ -2932,10 +2969,14 @@ const file_proto_core_v1alpha1_generated_proto_rawDesc = "" +
 	"\n" +
 	"retryLimit\x18\x05 \x01(\x03B\x12\xca\xf3\x18\n" +
 	"retryLimit\xd0\xf3\x18\x01H\x02R\n" +
-	"retryLimit\x88\x01\x01B\v\n" +
+	"retryLimit\x88\x01\x01\x12:\n" +
+	"\vrelayPolicy\x18\n" +
+	" \x01(\tB\x13\xca\xf3\x18\vrelayPolicy\xd0\xf3\x18\x01H\x03R\vrelayPolicy\x88\x01\x01\x12&\n" +
+	"\x06relays\x18\v \x03(\tB\x0e\xca\xf3\x18\x06relays\xd0\xf3\x18\x01R\x06relaysB\v\n" +
 	"\t_managersB\x11\n" +
 	"\x0f_publishTimeoutB\r\n" +
-	"\v_retryLimitJ\x04\b\x06\x10\n" +
+	"\v_retryLimitB\x0e\n" +
+	"\f_relayPolicyJ\x04\b\x06\x10\n" +
 	"\"\xea\x03\n" +
 	"\x10LogConfiguration\x12(\n" +
 	"\x05level\x18\x01 \x01(\tB\r\xca\xf3\x18\x05level\xd0\xf3\x18\x01H\x00R\x05level\x88\x01\x01\x12%\n" +

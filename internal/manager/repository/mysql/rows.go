@@ -47,6 +47,8 @@ type NodeRow struct {
 	Token              string                   `gorm:"type:text"`
 	Advertise          string                   `gorm:"type:varchar(512)"`
 	Listen             string                   `gorm:"type:varchar(512)"`
+	RelayPolicy        string                   `gorm:"type:varchar(16)"`
+	Relays             []string                 `gorm:"serializer:xdts_json;type:json"`
 	Status             string                   `gorm:"type:varchar(32);index"`
 	LastSeen           *time.Time               `gorm:"precision:6"`
 	LastSeenNanosecond uint16                   `gorm:"not null"`

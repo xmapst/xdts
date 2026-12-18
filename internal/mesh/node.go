@@ -45,6 +45,8 @@ type Config struct {
 	TLS         func() *tls.Config // immutable current certificate, roots and client CAs
 	DialContext func(context.Context, string, string) (net.Conn, error)
 	Relay       bool
+	RelayPolicy string
+	Relays      []string
 }
 
 type link struct {
@@ -83,6 +85,7 @@ type Node struct {
 	dialing, routing chan struct{}
 	mu               sync.Mutex
 	members          map[string]Peer
+	policy           relayPolicy
 	canRelay         bool
 	links            map[string]*link
 	pending          map[string]chan struct{}
@@ -119,6 +122,19 @@ func (n *Node) Accept() (net.Conn, error) {
 // Update atomically publishes a committed view. Equal versions are allowed for
 // changes in reachability (for example when a lease expires).
 func (n *Node) Update(version uint64, peers []Peer) error {
+	return n.update(version, peers, nil)
+}
+
+// UpdateWithRelayPolicy publishes the member directory and its routing policy
+// together. Active connections disallowed by the policy are retired.
+func (n *Node) UpdateWithRelayPolicy(version uint64, peers []Peer, mode string, relays []string) error {
+	if err := ValidateRelayPolicy(n.cfg.ID, mode, relays); err != nil {
+		return err
+	}
+	return n.update(version, peers, &relayPolicy{mode: mode, relays: slices.Clone(relays)})
+}
+
+func (n *Node) update(version uint64, peers []Peer, policy *relayPolicy) error {
 	next := make(map[string]Peer, len(peers))
 	loads := map[string]load{}
 	devices := map[string]bool{}
@@ -136,7 +152,8 @@ func (n *Node) Update(version uint64, peers []Peer) error {
 		p.Active, p.Capacity = 0, 0
 		next[p.ID] = p
 	}
-	canRelay := n.cfg.Relay && next[n.cfg.ID].Relay
+	self := next[n.cfg.ID]
+	canRelay := n.cfg.Relay && self.Relay
 	delete(next, n.cfg.ID)
 	n.mu.Lock()
 	if n.ctx.Err() != nil {
@@ -148,10 +165,15 @@ func (n *Node) Update(version uint64, peers []Peer) error {
 		return ErrPeer
 	}
 	n.loads = loads
-	n.anchor = slices.ContainsFunc(peers, func(p Peer) bool { return p.ID == n.cfg.ID && p.Anchor })
 	n.stats.DirectoryReady = true
 	n.stats.DirectoryVersion = version
-	if canRelay == n.canRelay && maps.Equal(next, n.members) {
+	policyChanged := policy != nil && (n.policy.mode != policy.mode || !slices.Equal(n.policy.relays, policy.relays))
+	if policyChanged {
+		n.policy = *policy
+		clear(n.paths)
+		clear(n.retries)
+	}
+	if !policyChanged && self.Anchor == n.anchor && canRelay == n.canRelay && maps.Equal(next, n.members) {
 		n.mu.Unlock()
 		return nil
 	}
@@ -166,8 +188,9 @@ func (n *Node) Update(version uint64, peers []Peer) error {
 		}
 	}
 	revoked := n.canRelay && !canRelay
+	n.anchor = self.Anchor
 	n.canRelay, n.members = canRelay, next
-	retired := n.invalidateLocked(revoked)
+	retired := n.invalidateLocked(revoked, policyChanged && n.policy.mode == RelayPrefer)
 	n.mu.Unlock()
 	if !canRelay {
 		devices = nil
@@ -183,7 +206,7 @@ func (n *Node) Reset() {
 	n.mu.Lock()
 	n.generation++
 	n.pool.Prune(nil)
-	retired := n.invalidateLocked(true)
+	retired := n.invalidateLocked(true, false)
 	n.retries = map[string]retry{}
 	n.paths = map[string]pathHint{}
 	n.mu.Unlock()
@@ -191,10 +214,22 @@ func (n *Node) Reset() {
 	n.signal()
 }
 
-func (n *Node) invalidateLocked(all bool) []*link {
+func (n *Node) invalidateLocked(all, preferChanged bool) []*link {
+	// Give an updated preference one chance to replace an existing fallback.
+	// Keep working paths when none of the selected relays is connected.
+	reconnect := preferChanged && slices.ContainsFunc(n.policy.relays, func(id string) bool {
+		return n.dedicatedRelayLocked(id) != nil
+	})
+	retire := func(peer Peer, via string) bool {
+		if all || peer != n.members[peer.ID] || !n.routeAllowedLocked(peer, via) {
+			return true
+		}
+		policy := n.policyForLocked(peer)
+		return reconnect && policy.mode == RelayPrefer && (!n.members[via].RelayOnly || !slices.Contains(policy.relays, via))
+	}
 	var retired []*link
 	for id, l := range n.links {
-		if all || l.peer != n.members[id] || l.via != "" && !n.members[l.via].Relay {
+		if retire(l.peer, l.via) || l.via != "" && !n.members[l.via].Relay {
 			delete(n.links, id)
 			retired = append(retired, l)
 		}
@@ -202,7 +237,7 @@ func (n *Node) invalidateLocked(all bool) []*link {
 	// A relayed connection can outlive its destination's directory entry
 	// without losing the link to the relay.
 	for c := range n.streams {
-		if all || c.peer != n.members[c.peer.ID] {
+		if retire(c.peer, c.via) {
 			delete(n.streams, c)
 			n.wg.Go(func() { _ = c.Conn.NetConn().SetDeadline(time.Now()); _ = c.Conn.NetConn().Close() })
 		}
@@ -214,7 +249,7 @@ func (n *Node) invalidateLocked(all bool) []*link {
 func (n *Node) Close() error {
 	n.mu.Lock()
 	n.cancel()
-	links := n.invalidateLocked(true)
+	links := n.invalidateLocked(true, false)
 	n.mu.Unlock()
 	closeLinks(links)
 	n.pool.Close()
@@ -247,6 +282,10 @@ func (n *Node) maintain() {
 			successor := ids[i%len(ids)]
 			for _, id := range ids {
 				p := n.members[id]
+				policy := n.policyForLocked(p)
+				if policy.mode == RelayPrefer || policy.mode == RelayRequired {
+					continue
+				}
 				if n.wanted[id] || p.Anchor && (!n.anchor || n.deviceID() < p.DeviceID) || !n.anchor && id == successor && n.deviceID() < p.DeviceID {
 					n.startLocked(p)
 				}
@@ -331,8 +370,10 @@ func New(cfg Config) *Node {
 	if cfg.DialContext == nil {
 		cfg.DialContext = (&net.Dialer{}).DialContext
 	}
+	cfg.Relays = slices.Clone(cfg.Relays)
+	policy := relayPolicy{mode: cfg.RelayPolicy, relays: cfg.Relays}
 	ctx, cancel := context.WithCancel(context.Background())
-	n := &Node{cfg: cfg, ctx: ctx, cancel: cancel, incoming: make(chan net.Conn), wake: make(chan struct{}, 1),
+	n := &Node{cfg: cfg, policy: policy, ctx: ctx, cancel: cancel, incoming: make(chan net.Conn), wake: make(chan struct{}, 1),
 		dialing: make(chan struct{}, 16), routing: make(chan struct{}, 128), pool: relay.New(128), tunnels: map[string]chan struct{}{},
 		lan: map[string]Hint{}, members: map[string]Peer{}, links: map[string]*link{}, pending: map[string]chan struct{}{}, wanted: map[string]bool{}, retries: map[string]retry{}, paths: map[string]pathHint{}, streams: map[*Conn]struct{}{}, stats: Status{PeerID: cfg.ID}}
 	n.wg.Go(n.maintain)

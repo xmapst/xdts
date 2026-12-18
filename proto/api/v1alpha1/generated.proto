@@ -33,6 +33,8 @@ message NodeSpec {
   string advertise = 5;
   string listen = 6;
   reserved 7;
+  string relayPolicy = 8 [(omit_empty) = true];
+  repeated string relays = 9 [(omit_empty) = true];
 }
 
 // NodeList contains a collection of Node resources.

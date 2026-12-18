@@ -87,7 +87,7 @@ func (n *Node) maintainRegistration(l *link) {
 				n.mu.Lock()
 				defer n.mu.Unlock()
 				peer := n.byDeviceLocked(i.Peer)
-				if ctx.Err() != nil || peer.ID == "" || n.links[peer.ID] != nil || n.links[l.peer.ID] != l {
+				if ctx.Err() != nil || peer.ID == "" || !n.routeAllowedLocked(peer, l.peer.ID) || n.links[peer.ID] != nil || n.links[l.peer.ID] != l {
 					return
 				}
 				select {
@@ -159,7 +159,7 @@ func (n *Node) tunnel(parent context.Context, via, target Peer, generation uint6
 	return n.initiate(ctx, raw, target, generation, start, via.ID)
 }
 
-func (n *Node) fallback(ctx context.Context, p Peer) *link {
+func (n *Node) fallback(ctx context.Context, p Peer, selected, excluded []string) *link {
 	n.mu.Lock()
 	if n.ctx.Err() != nil || n.members[p.ID] != p {
 		n.mu.Unlock()
@@ -185,7 +185,7 @@ func (n *Node) fallback(ctx context.Context, p Peer) *link {
 	generation := n.generation
 	n.mu.Unlock()
 	defer func() { n.mu.Lock(); delete(n.tunnels, p.ID); close(done); n.mu.Unlock() }()
-	for _, l := range n.relays(p.ID) {
+	for _, l := range n.relays(p.ID, selected, excluded) {
 		if ctx.Err() != nil {
 			break
 		}

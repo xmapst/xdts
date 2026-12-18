@@ -67,7 +67,23 @@ func (c *Config) translateBootstrapSpec(document map[string]any, schema protoref
 			}
 			valid = true
 		case protoreflect.StringKind:
-			_, valid = value.(string)
+			if field.IsList() {
+				list := reflect.ValueOf(value)
+				valid = list.Kind() == reflect.Slice
+				if valid {
+					for i := range list.Len() {
+						if _, ok := list.Index(i).Interface().(string); !ok {
+							valid = false
+							break
+						}
+					}
+				}
+				if !valid {
+					return nil, fmt.Errorf("%s must be a list of strings", path+"."+key)
+				}
+			} else {
+				_, valid = value.(string)
+			}
 		case protoreflect.BoolKind:
 			_, valid = value.(bool)
 		case protoreflect.Int64Kind:

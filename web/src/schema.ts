@@ -1,9 +1,9 @@
 import { alarmDisplay, alarmMonitors, defaultAlarmRule, defaultReceiver, isCycleMonitor, isThresholdMonitor, receiverKinds } from './alarm'
 import { text } from './i18n'
 import type { AlarmRule, DataMediaPair, Entities, Entity, Resource, Snapshot } from './model'
-import { entityList } from './model'
+import { entityList, nodeRelayPolicies } from './model'
 
-export interface Field { path: string; label: string; kind?: 'number' | 'boolean' | 'select' | 'reference' | 'references' | 'node' | 'list' | 'properties' | 'json' | 'columns' | 'textarea' | 'password'; required?: boolean; options?: string[]; resource?: Resource; min?: number; max?: number; minLength?: number; maxLength?: number; multiline?: boolean; hint?: string; section?: string; unsupported?: boolean; disabledOptions?: string[]; visible?: (entity: Entity) => boolean }
+export interface Field { path: string; label: string; kind?: 'number' | 'boolean' | 'select' | 'reference' | 'references' | 'node' | 'nodes' | 'list' | 'properties' | 'json' | 'columns' | 'textarea' | 'password'; required?: boolean; options?: string[]; optionLabels?: Readonly<Record<string, string>>; resource?: Resource; min?: number; max?: number; minLength?: number; maxLength?: number; multiline?: boolean; hint?: string; section?: string; unsupported?: boolean; disabledOptions?: string[]; visible?: (entity: Entity) => boolean }
 export interface ResourceDefinition { fields: Field[]; columns: string[] }
 const description: Field = { path: 'description', label: text.description, kind: 'textarea' }
 const name: Field = { path: 'name', label: text.name, required: true }
@@ -43,7 +43,18 @@ export const definitions: Record<Resource, ResourceDefinition> = {
     ],
   },
   scripts: { columns: ['name', 'timeout_ms', 'description'], fields: [{ ...name, maxLength: 512 }, { path: 'script', label: text.scriptBody, kind: 'textarea', required: true, maxLength: 65536, hint: text.scriptBodyHint }, { path: 'timeout_ms', label: text.scriptTimeout, kind: 'number', min: 0, max: 5000, required: true, hint: text.scriptTimeoutHint }, description] },
-  nodes: { columns: ['name', 'status', 'enabled', 'last_seen', 'config_revision'], fields: [name, { path: 'advertise', label: text.nodeAdvertise, maxLength: 512, hint: text.nodeAdvertiseHint }, { path: 'listen', label: text.nodeListen, maxLength: 512, hint: text.nodeListenHint }, enabled, description] },
+  nodes: {
+    columns: ['name', 'status', 'enabled', 'last_seen', 'config_revision'],
+    fields: [
+      name,
+      { path: 'advertise', label: text.nodeAdvertise, maxLength: 512, hint: text.nodeAdvertiseHint, section: '网络选项' },
+      { path: 'listen', label: text.nodeListen, maxLength: 512, hint: text.nodeListenHint, section: '网络选项' },
+      { path: 'relay_policy', label: text.nodeRelayPolicy, kind: 'select', options: [...nodeRelayPolicies], optionLabels: text.nodeRelayOptions, hint: text.nodeRelayPolicyHint, section: '网络选项' },
+      { path: 'relays', label: text.nodeRelays, kind: 'nodes', resource: 'nodes', hint: text.nodeRelaysHint, section: '网络选项',
+        visible: entity => 'advertise' in entity && !!entity.relay_policy && entity.relay_policy !== 'auto' },
+      enabled, description,
+    ],
+  },
   sources: { columns: ['name', 'node_id', 'host', 'username'], fields: [{ ...name, label: text.sourceName }, { ...reference('node_id', text.ownerNode, 'nodes'), hint: text.sourceOwnerHint },
     { path: 'host', label: text.host, required: true, section: text.connection }, { path: 'port', label: text.port, kind: 'number', min: 1, max: 65535, required: true, section: text.connection },
     { path: 'username', label: text.username, required: true, section: text.connection },
@@ -97,7 +108,7 @@ export function defaultMappingRule(): DataMediaPair {
 const defaults = {
   consistency_checks: { id: '', name: '', pipeline_id: '', description: '', enabled: false, interval_seconds: 3600, recheck_seconds: 30, max_rows: 100000, include: [], exclude: [], consistency_mode: 'EVENTUAL', auto_repair: false, repair_delete: false, repair_limit: 1000 },
   scripts: { id: '', name: '', description: '', script: 'function process(row)\n  return true\nend\n', timeout_ms: 100 },
-  nodes: { id: '', name: '', description: '', enabled: true, advertise: '', listen: ':2088', status: '', last_seen: '', config_revision: 0 },
+  nodes: { id: '', name: '', description: '', enabled: true, advertise: '', listen: ':2088', relay_policy: 'auto', relays: [], status: '', last_seen: '', config_revision: 0 },
   sources: { id: '', node_id: '', name: '', host: '', port: 3306, username: '', password: '', charset: 'utf8mb4', tls: false, description: '', properties: {} },
   channels: { id: '', name: '', description: '', status: 'STOP', sync_mode: 'FIELD', sync_consistency: 'BASE', enable_remedy: false, remedy_delay_seconds: 60 },
   pipelines: { id: '', name: '', channel_id: '', source_id: '', target_id: '', mapping_ids: [], description: '', select_nodes: [], extract_nodes: [], load_nodes: [], parameters: { full_column_match: false, max_write_qps: 0, max_events_per_second: 0, fullsync_mode: 'segmented_replay', pending_max_bytes: 0, fullsync_rows_per_second: 0, skip_select_exception: false, skip_load_exception: false, skip_ddl_exception: false, skip_no_row: false, use_table_transform: false, load_batch_size: 50, position_epoch: 0, dry_run: false, home: false, selector_mode: 'BINLOG', batch_size: 1000, parallelism: 1, poll_interval_ms: 1000, retry_limit: 3, sync_ddl: false, conflict_policy: 'UPSERT', server_id: 0, start_position: { file: '', offset: 4, gtid: '' } } },
@@ -200,7 +211,7 @@ export function displayValue(snapshot: Snapshot, resource: Resource, entity: Ent
     if (path === 'target_table') return mappingNames(entity).targetLabel
     if (path === 'used_by') return snapshot.pipelines.filter(pipeline => pipeline.mapping_ids.includes(entity.id)).map(pipeline => pipeline.name).join('、') || text.unboundMapping
   }
-  const value = pathValue(entity, path)
+  const value = resource === 'nodes' && path === 'relay_policy' && 'advertise' in entity ? entity.relay_policy || 'auto' : pathValue(entity, path)
   const field = definitions[resource].fields.find(item => item.path === path)
   if (field?.resource) {
     return Array.isArray(value) ? value.map(id => referenceLabel(snapshot, field.resource!, String(id))).join('、') || '—' : referenceLabel(snapshot, field.resource, String(value ?? ''))
@@ -208,7 +219,7 @@ export function displayValue(snapshot: Snapshot, resource: Resource, entity: Ent
   if (typeof value === 'boolean') return value ? text.enabled : text.disabled
   if (Array.isArray(value)) return value.join('、') || '—'
   if (value === undefined || value === null || value === '') return '—'
-  return text.options[String(value)] ?? text.states[String(value)] ?? String(value)
+  return field?.optionLabels?.[String(value)] ?? text.options[String(value)] ?? text.states[String(value)] ?? String(value)
 }
 
 export interface PropertyEntry { key: string; value: string }
@@ -234,6 +245,9 @@ export function validateDraft(resource: Resource, entity: Entity, creating: bool
     }
     const port = /^(?:\[[^\]]+\]|[^:]*):([0-9]+)$/.exec(entity.listen)?.[1]
     if (entity.listen && (!port || +port < 1 || +port > 65535)) return text.nodeListenInvalid
+    const policy = entity.relay_policy || 'auto'
+    if (!nodeRelayPolicies.includes(policy)) return text.nodeRelayPolicyInvalid
+    if (policy !== 'auto' && !entity.relays?.length) return text.nodeRelaysRequired
   }
   if (resource === 'mappings' && 'source_table' in entity) {
     if (!entity.name.trim()) return `${text.mappingName}：${text.required}`

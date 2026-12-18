@@ -17,6 +17,7 @@ import (
 	"xdts.io/mysql/internal/manager/pki"
 	"xdts.io/mysql/internal/manager/resources"
 	statemodel "xdts.io/mysql/internal/manager/state"
+	"xdts.io/mysql/internal/mesh"
 	"xdts.io/mysql/internal/topology"
 	corev1alpha1 "xdts.io/mysql/proto/core/v1alpha1"
 	metav1 "xdts.io/mysql/proto/meta/v1"
@@ -79,6 +80,9 @@ func Snapshot(s *runtimev1alpha1.Snapshot) error {
 		scripts[value.Id] = true
 	}
 	for _, n := range s.Nodes {
+		if err := mesh.ValidateRelayPolicy(n.Id, n.RelayPolicy, n.Relays); err != nil {
+			return fmt.Errorf("node %q: %w", n.Name, err)
+		}
 		if _, err := pki.ValidateEndpoint(n.Advertise); err != nil {
 			return err
 		}
@@ -92,6 +96,13 @@ func Snapshot(s *runtimev1alpha1.Snapshot) error {
 			return errors.New("node name is required")
 		}
 		nodes[n.Id] = n
+	}
+	for _, n := range s.Nodes {
+		for _, relayID := range n.Relays {
+			if _, ok := nodes[relayID]; !ok {
+				return fmt.Errorf("node %s requires relay %s to be registered", n.Id, relayID)
+			}
+		}
 	}
 	for _, source := range s.Sources {
 		if _, ok := nodes[source.NodeId]; !ok {

@@ -105,7 +105,7 @@ export function TransportPage() {
         </section>
       )}
       <div className="peer-guide">
-        <p>业务节点会优先直连，无法直连时自动选择中继。</p>
+        <p>节点默认优先直连，连不上时自动尝试中继。可在节点管理中指定专用中继。</p>
         <button className="text-link" onClick={() => setHelp(true)}>
           如何使用中继
         </button>
@@ -297,10 +297,9 @@ export function TransportPage() {
             <p>把相同版本的 xdts 放在解压目录，运行以下命令。设备会自动配对和生成身份，无需手工准备证书。</p>
             <pre className="mono">./xdts relay</pre>
             <p>保留部署目录。不要给专用中继绑定业务数据源或管道。</p>
-            <h3>3. 直接创建 A → B 管道</h3>
+            <h3>3. 为业务节点选路</h3>
             <p>
-              当 A、B
-              无法直连时，节点会自动尝试中继。已有连接在断开后重新选路。中继在线且负载为零也可能只是两个业务节点可以直连。
+              在节点管理中编辑业务节点，展开高级设置，在网络选项里选择中继策略。选择「优先指定中继」或「仅用指定中继」时，勾选两端都能访问的专用中继。
             </p>
             <h3>4. 确认实际路径</h3>
             <p>

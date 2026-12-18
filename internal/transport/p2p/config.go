@@ -12,6 +12,8 @@ import (
 	"os"
 	"strconv"
 	"time"
+
+	"xdts.io/mysql/internal/mesh"
 )
 
 const (
@@ -33,6 +35,8 @@ type Config struct {
 	ID, Token                 string
 	Listen, Advertise         string
 	Managers                  []string
+	RelayPolicy               string
+	Relays                    []string
 	StoragePath               string
 	StorageKeyFile            string
 	PublishTimeout            time.Duration
@@ -82,7 +86,7 @@ func (c Config) validate(manager, bootstrapping bool) error {
 			return errors.New("invalid P2P manager endpoint")
 		}
 	}
-	return nil
+	return mesh.ValidateRelayPolicy(c.ID, c.RelayPolicy, c.Relays)
 }
 
 // ValidateTLS checks the local trust chain, key pair and advertised DNS/IP

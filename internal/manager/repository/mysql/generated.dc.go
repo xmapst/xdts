@@ -733,6 +733,11 @@ func (in *MetricTotalRow) DeepCopyRow() Row {
 func (in *NodeRow) DeepCopyInto(out *NodeRow) {
 	*out = *in
 	in.RowBase.DeepCopyInto(&out.RowBase)
+	if in.Relays != nil {
+		in, out := &in.Relays, &out.Relays
+		*out = make([]string, len(*in))
+		copy(*out, *in)
+	}
 	if in.LastSeen != nil {
 		in, out := &in.LastSeen, &out.LastSeen
 		*out = new(time.Time)

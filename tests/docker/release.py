@@ -271,9 +271,12 @@ spec:
     def api_client():
         return urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
 
-    def call(self, route, payload=None, *, allowed=()):
+    def call(self, route, payload=None, *, allowed=(), revision=None):
         data = None if payload is None else json.dumps(payload).encode()
-        request = urllib.request.Request(self.base + route, data, {"Content-Type": "application/json", "X-XDTS-Request": "1"})
+        headers = {"Content-Type": "application/json", "X-XDTS-Request": "1"}
+        if revision is not None:
+            headers["X-XDTS-Revision"] = str(revision)
+        request = urllib.request.Request(self.base + route, data, headers)
         try:
             with self.reader.open(request, timeout=20) as response:
                 return response.read()
@@ -393,12 +396,20 @@ JSON_OBJECT('tag','{tag}','bucket',MOD(n,19)) FROM seq;""")
         self.report["cases"][label] = {"rows_per_mysql": count, "sha256": digest}
         log(f"{label}: {count:,} rows match independently calculated SHA-256 on all four MySQL servers")
 
-    def relay_has_session(self):
+    def change_relay_policy(self, role, policy, relays):
+        node_id = self.nodes[role]
+        snapshot = self.snapshot()
+        node = next(node for node in snapshot["nodes"] if node["id"] == node_id)
+        update = {key: node[key] for key in ("name", "enabled", "listen", "advertise")}
+        update.update(relay_policy=policy, relays=relays)
+        self.call(f"/api/nodes/{node_id}/update", update, revision=snapshot["revision"])
+
+    def has_route(self, first, second, via=""):
         response = self.post("/api/transport")
-        a, d, relay = (self.nodes[role] for role in ("a", "d", "relay"))
+        a, b = self.nodes[first], self.nodes[second]
         links = {(report["node_id"], link["peer_id"]) for report in response.get("node_reports", [])
-                 for link in report.get("links", []) if link.get("via") == relay and link.get("streams", 0) > 0}
-        return {(a, d), (d, a)} <= links
+                 for link in report.get("links", []) if link.get("via", "") == via}
+        return {(a, b), (b, a)} <= links
 
     def verify_order(self):
         actual = {}
@@ -460,24 +471,41 @@ JSON_OBJECT('tag','{tag}','bucket',MOD(n,19)) FROM seq;""")
         relay_probe = (3_000_001, 1, "relay-before")
         self.insert("a", *relay_probe, 1)
         spans.append(relay_probe)
-        wait_for("dedicated Relay reported by both endpoints", self.relay_has_session, timeout=90)
+        relay_id = self.nodes["relay"]
+        wait_for("dedicated Relay reported by A and D", lambda: self.has_route("a", "d", relay_id), timeout=90)
         wait_for("first dedicated-relayed write", lambda: self.has_row("d", relay_probe[0]), timeout=60)
+        wait_for("direct A and B route", lambda: self.has_route("a", "b"), timeout=90)
+        self.change_relay_policy("a", "required", [relay_id])
+        wait_for("retirement of the direct A and B route", lambda: not self.has_route("a", "b"), timeout=90)
+        required_probe = (3_000_006, 1, "relay-required")
+        self.insert("a", *required_probe, 1)
+        spans.append(required_probe)
+        wait_for("explicit Relay replacing the direct A and B route",
+                 lambda: self.has_route("a", "b", relay_id) and self.has_row("b", required_probe[0]), timeout=90)
         self.docker("stop", "-t", "5", self.container("relay"))
         recovery_probe = (3_000_002, 1, "relay-after")
+        reverse_probe = (3_000_005, 1, "relay-reverse")
         self.insert("a", *recovery_probe, 1)
+        self.insert("b", *reverse_probe, 1)
+        wait_for("B to C replicating while Relay is stopped", lambda: self.has_row("c", reverse_probe[0]), timeout=60)
+        if self.has_row("b", recovery_probe[0]) or self.has_row("a", reverse_probe[0]):
+            raise RuntimeError("A and B bypassed the required Relay")
         self.docker("start", self.container("relay"))
-        spans.append(recovery_probe)
-        wait_for("Relay online after restart", lambda: any(node["id"] == self.nodes["relay"] and node["status"] == "ONLINE"
+        spans.extend((recovery_probe, reverse_probe))
+        wait_for("Relay online after restart", lambda: any(node["id"] == relay_id and node["status"] == "ONLINE"
                                                          for node in self.snapshot()["nodes"]), timeout=90)
-        wait_for("relayed write across restart", lambda: self.has_row("d", recovery_probe[0]), timeout=90)
+        wait_for("relayed writes across restart", lambda: self.has_row("b", recovery_probe[0]) and
+                 self.has_row("d", recovery_probe[0]) and self.has_row("a", reverse_probe[0]), timeout=90)
+        self.change_relay_policy("a", "auto", [])
         self.report["cases"]["relay_restart"] = True
-        log("Dedicated relay route and interrupted delivery verified")
+        self.report["cases"]["required_relay_live_update"] = True
+        log("Live required Relay selection, bidirectional delivery and recovery verified")
 
         self.docker("stop", "-t", "8", self.container("manager"))
         manager_probe = (3_000_003, 1, "manager-stopped")
         self.insert("a", *manager_probe, 1)
         spans.append(manager_probe)
-        wait_for("direct replication while Manager is stopped", lambda: self.has_row("b", manager_probe[0]), timeout=90)
+        wait_for("replication while Manager is stopped", lambda: self.has_row("b", manager_probe[0]), timeout=90)
         self.docker("start", self.container("manager"))
         self.wait_manager()
         self.login()

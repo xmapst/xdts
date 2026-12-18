@@ -14,6 +14,7 @@ import (
 	"google.golang.org/grpc/peer"
 	"google.golang.org/grpc/status"
 
+	"xdts.io/mysql/internal/mesh"
 	transportv1alpha1 "xdts.io/mysql/proto/transport/v1alpha1"
 )
 
@@ -80,6 +81,12 @@ func (b *Bus) checkPeer(ctx context.Context) error {
 	tlsInfo, ok := info.AuthInfo.(credentials.TLSInfo)
 	if !ok || !validTLSLifetime(tlsInfo.State, b.local.leaf()) || !b.local.trusts(tlsInfo.State, x509.ExtKeyUsageClientAuth) {
 		return status.Error(codes.Unauthenticated, "P2P certificate is not valid now")
+	}
+	// Standalone TLS is used by Manager bootstrap. Business RPCs on a node
+	// with a required relay must enter through the mesh's route checks.
+	if b.mesh != nil && tlsInfo.State.NegotiatedProtocol != mesh.StreamALPN && b.mesh.RequiresRelay() &&
+		(b.network == nil || !b.network.managerCertificate(certificateID(tlsInfo.State.PeerCertificates[0]))) {
+		return status.Error(codes.PermissionDenied, "P2P relay required")
 	}
 	return nil
 }

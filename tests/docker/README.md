@@ -26,7 +26,7 @@ python3 -B tests/docker/release.py \
   --report /tmp/xdts-release.json
 ```
 
-默认 A、B 各准备 10,000 行，四条边先完成全量，再让 A、B 并行提交合计 1,000,000 行增量。A → D 使用一致性快照并在完成后自动启动增量。D 启用目标事务回执，A 声明支持一致性快照续传时，脚本核对 Manager 发出的命令已启用该能力。其余边使用分段全量。验证四个库按主键排序的完整 SHA-256，覆盖二进制、整数、精确 DECIMAL 和 JSON 字段。故障用例覆盖专用 Relay 重启、Manager 停机期间继续同步，以及 SIGKILL 目标 Node 后恢复投递。浏览器连接实际 Manager，检查登录、管道、全量、节点与 P2P 页面和退出登录。
+默认 A、B 各准备 10,000 行，四条边先完成全量，再让 A、B 并行提交合计 1,000,000 行增量。A → D 使用一致性快照并在完成后自动启动增量。D 启用目标事务回执，A 声明支持一致性快照续传时，脚本核对 Manager 发出的命令已启用该能力。其余边使用分段全量。验证四个库按主键排序的完整 SHA-256，覆盖二进制、整数、精确 DECIMAL 和 JSON 字段。脚本在线将 A 的策略改为「仅用指定中继」，核对 A ↔ B 从直连切换到专用 Relay，验证 Relay 停机时 A ↔ B 暂停、B → C 继续，以及 Relay 恢复后两方向补齐数据。另外验证 Manager 停机期间继续同步，以及 SIGKILL 目标 Node 后恢复投递。浏览器连接实际 Manager，检查登录、管道、全量、节点与 P2P 页面和退出登录。
 
 `--quick` 减少全量和增量数据规模，保留上述拓扑与故障注入。`--full-rows`、`--incremental-rows` 和 `--transaction-rows` 可调整数据量。默认使用 `mysql:8.0`、`mysql:9.7.4`、`mysql:8.4`、`mysql:8.0`，可用 `--mysql-image b=mysql:8.4` 等参数覆盖。报告记录实际 MySQL 版本与镜像 ID、两份可执行文件的 SHA-256、节点能力和各阶段校验结果。无 Chromium 时可以显式使用 `--skip-browser`，报告会标记跳过。
 

@@ -11,7 +11,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { chromium } from 'playwright'
 
 // Requires a fresh disposable MySQL service; never use a deployment config.
-test('embedded console: login, live workspace, pipeline restart, reload, logout', { timeout: 60000 }, async t => {
+test('embedded console: login, node relay policy, pipeline restart, reload, logout', { timeout: 60000 }, async t => {
   const port = Number(process.env.XDTS_TEST_MYSQL_PORT)
   assert.ok(Number.isInteger(port) && port > 0 && port <= 65535, 'set XDTS_TEST_MYSQL_PORT')
   const dir = await mkdtemp(join(tmpdir(), 'xdts-browser-'))
@@ -76,6 +76,40 @@ spec:
   }
   const select = await create('nodes', { name: '采集端', enabled: true, listen: ':2088', advertise: 'tls://select:2088' })
   const load = await create('nodes', { name: '装载端', enabled: true, listen: ':2088', advertise: 'tls://load:2088' })
+  await create('nodes', { name: '专用中继', enabled: true, listen: ':2088', advertise: 'tls://relay:2088' })
+  const editNode = async () => {
+    await page.getByRole('button', { name: '更多操作 · 采集端' }).click()
+    await page.getByRole('button', { name: '编辑', exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: '编辑 节点管理', exact: true })
+    await dialog.getByText('高级设置', { exact: true }).click()
+    return dialog
+  }
+  await page.goto(`${url}/#/nodes`, { waitUntil: 'domcontentloaded' })
+  const nodeEditor = await editNode()
+  const policy = nodeEditor.getByLabel('中继策略', { exact: true })
+  const relays = nodeEditor.getByRole('group', { name: '指定的专用中继' })
+  assert.equal(await policy.inputValue(), 'auto')
+  assert.equal(await relays.isVisible(), false)
+  await policy.selectOption('required')
+  await nodeEditor.getByRole('button', { name: '保存', exact: true }).click()
+  await nodeEditor.getByText('请至少选择一个中继节点。', { exact: true }).waitFor()
+  assert.equal(await relays.getByRole('checkbox', { name: '采集端' }).count(), 0)
+  await relays.getByRole('checkbox', { name: '专用中继' }).check()
+  await nodeEditor.getByRole('button', { name: '保存', exact: true }).click()
+  await nodeEditor.waitFor({ state: 'hidden' })
+  await page.reload({ waitUntil: 'domcontentloaded' })
+  await editNode()
+  assert.equal(await policy.inputValue(), 'required')
+  assert.equal(await relays.getByRole('checkbox', { name: '专用中继' }).isChecked(), true)
+  await policy.selectOption('auto')
+  assert.equal(await relays.isVisible(), false)
+  const nodeSaved = page.waitForResponse(response => new globalThis.URL(response.url()).pathname === `/api/nodes/${select.id}/update` && response.request().method() === 'POST')
+  await nodeEditor.getByRole('button', { name: '保存', exact: true }).click()
+  const updatedNode = await nodeSaved
+  assert.equal(updatedNode.status(), 200)
+  assert.deepEqual(updatedNode.request().postDataJSON().relays, [])
+  await nodeEditor.waitFor({ state: 'hidden' })
+
   const source = await create('sources', { name: '源库', host: 'source', port: 3306, node_id: select.id, username: 'sync' })
   const target = await create('sources', { name: '目标库', host: 'target', port: 3306, node_id: load.id, username: 'sync' })
   const channel = await create('channels', { name: '重启测试', status: 'STOP', sync_mode: 'ROW', sync_consistency: 'BASE' })

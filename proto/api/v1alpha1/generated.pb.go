@@ -104,6 +104,8 @@ type NodeSpec struct {
 	Enabled       bool                   `protobuf:"varint,3,opt,name=enabled,proto3" json:"enabled,omitempty"`
 	Advertise     string                 `protobuf:"bytes,5,opt,name=advertise,proto3" json:"advertise,omitempty"`
 	Listen        string                 `protobuf:"bytes,6,opt,name=listen,proto3" json:"listen,omitempty"`
+	RelayPolicy   string                 `protobuf:"bytes,8,opt,name=relayPolicy,proto3" json:"relayPolicy,omitempty"`
+	Relays        []string               `protobuf:"bytes,9,rep,name=relays,proto3" json:"relays,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -171,6 +173,20 @@ func (x *NodeSpec) GetListen() string {
 		return x.Listen
 	}
 	return ""
+}
+
+func (x *NodeSpec) GetRelayPolicy() string {
+	if x != nil {
+		return x.RelayPolicy
+	}
+	return ""
+}
+
+func (x *NodeSpec) GetRelays() []string {
+	if x != nil {
+		return x.Relays
+	}
+	return nil
 }
 
 // NodeList contains a collection of Node resources.
@@ -4902,13 +4918,15 @@ const file_proto_api_v1alpha1_generated_proto_rawDesc = "" +
 	"apiVersion\x12\x12\n" +
 	"\x04kind\x18\x02 \x01(\tR\x04kind\x12>\n" +
 	"\x04spec\x18\x03 \x01(\v2*.xdts.io.mysql.proto.api.v1alpha1.NodeSpecR\x04spec\x12D\n" +
-	"\x06status\x18\x04 \x01(\v2,.xdts.io.mysql.proto.api.v1alpha1.NodeStatusR\x06status\"\x96\x01\n" +
+	"\x06status\x18\x04 \x01(\v2,.xdts.io.mysql.proto.api.v1alpha1.NodeStatusR\x06status\"\xdc\x01\n" +
 	"\bNodeSpec\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12 \n" +
 	"\vdescription\x18\x02 \x01(\tR\vdescription\x12\x18\n" +
 	"\aenabled\x18\x03 \x01(\bR\aenabled\x12\x1c\n" +
 	"\tadvertise\x18\x05 \x01(\tR\tadvertise\x12\x16\n" +
-	"\x06listen\x18\x06 \x01(\tR\x06listenJ\x04\b\a\x10\b\"\xbf\x01\n" +
+	"\x06listen\x18\x06 \x01(\tR\x06listen\x12&\n" +
+	"\vrelayPolicy\x18\b \x01(\tB\x04\x88\xb5\x18\x01R\vrelayPolicy\x12\x1c\n" +
+	"\x06relays\x18\t \x03(\tB\x04\x88\xb5\x18\x01R\x06relaysJ\x04\b\a\x10\b\"\xbf\x01\n" +
 	"\bNodeList\x12\x1e\n" +
 	"\n" +
 	"apiVersion\x18\x01 \x01(\tR\n" +

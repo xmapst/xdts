@@ -9,6 +9,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -180,6 +181,8 @@ func (c *Config) TransportConfig() p2p.Config {
 	cfg.ID, cfg.Token = c.Node.GetId(), c.Node.GetMessageKey()
 	cfg.StoragePath = c.Node.GetStorage().GetPath() + ".p2p.db"
 	cfg.StorageKeyFile = c.Node.GetStorage().GetKeyFile()
+	cfg.RelayPolicy = c.P2P.GetRelayPolicy()
+	cfg.Relays = slices.Clone(c.P2P.GetRelays())
 	cfg.EnrollmentToken = c.Node.GetEnrollmentToken()
 	for endpoint := range strings.SplitSeq(c.P2P.GetManagers(), ",") {
 		if endpoint = strings.TrimSpace(endpoint); endpoint != "" {
@@ -214,6 +217,8 @@ func (c *Config) defaults() map[string]any {
 			"p2p.listen":                 p2p.DefaultDeviceListen,
 			"p2p.advertise":              "",
 			"p2p.managers":               "",
+			"p2p.relayPolicy":            "",
+			"p2p.relays":                 []string{},
 			"node.id":                    "",
 			"node.name":                  "",
 			"node.enrollmentToken":       "",
