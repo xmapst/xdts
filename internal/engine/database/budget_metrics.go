@@ -5,16 +5,16 @@ import (
 	"time"
 )
 
-// BudgetStats is a process-wide observation. Wait counters cover only time
-// queued for a slot, never network establishment, authentication or queries.
+// BudgetStats observes the node's datasource connection limit and usage.
+// Wait counters cover time queued for a slot before connecting.
 type BudgetStats struct {
 	Limit, Used                          int
 	Waiting                              int64
 	Waits, WaitNanos, Timeouts, Canceled uint64
 }
 
-func SQLBudgetStats() BudgetStats {
-	b, _ := processBudget()
+// Stats reports current usage and cumulative waits for this budget.
+func (b *Budget) Stats() BudgetStats {
 	if b == nil {
 		return BudgetStats{}
 	}
@@ -22,7 +22,7 @@ func SQLBudgetStats() BudgetStats {
 		Waits: b.waits.Load(), WaitNanos: b.waitNs.Load(), Timeouts: b.timeouts.Load(), Canceled: b.canceled.Load()}
 }
 
-func (b *connectionBudget) acquire(ctx context.Context) error {
+func (b *Budget) acquire(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}

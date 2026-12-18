@@ -397,7 +397,7 @@ func NewRetention(records Store, order PositionOrder) *Retention {
 // WithRetention binds the retention of the records that the load stage saves. Without it nothing
 // is deleted.
 func WithRetention(retention *Retention) Option {
-	return func(e *Engine) { e.retention = retention }
+	return func(options *engineOptions) { options.retention = retention }
 }
 
 func engineRecordKey(kind, pipeline, name string) string {

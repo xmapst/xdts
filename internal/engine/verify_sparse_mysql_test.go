@@ -12,7 +12,7 @@ import (
 
 func TestMySQLSparseVerification(t *testing.T) {
 	source := mysqlTestSource(t)
-	pool, err := database.New(newDatabaseOperationError)
+	pool, err := database.New(newDatabaseOperationError, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

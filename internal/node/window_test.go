@@ -51,7 +51,7 @@ func TestWindowRecoversAndLoadsOnlyCommittedPrefix(t *testing.T) {
 	db := testStorage(t)
 	restore := func() *runtimeOwner {
 		t.Helper()
-		n, err := newRuntimeOwner(bootstrap(), db, &testBus{})
+		n, err := newRuntimeOwner(bootstrap(), db, &testBus{}, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -160,7 +160,7 @@ func TestTargetOrderedWindowRecoversCommitSequence(t *testing.T) {
 	db := testStorage(t)
 	restore := func() *runtimeOwner {
 		t.Helper()
-		n, err := newRuntimeOwner(bootstrap(), db, &testBus{})
+		n, err := newRuntimeOwner(bootstrap(), db, &testBus{}, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -235,7 +235,7 @@ func TestTargetOrderedWindowRecoversCommitSequence(t *testing.T) {
 }
 
 func TestRetainedTargetOrderedCheckpointUsesSequenceAtEqualPositions(t *testing.T) {
-	n, err := newRuntimeOwner(bootstrap(), testStorage(t), &testBus{})
+	n, err := newRuntimeOwner(bootstrap(), testStorage(t), &testBus{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

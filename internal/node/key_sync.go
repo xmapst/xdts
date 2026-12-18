@@ -113,7 +113,7 @@ func (n *runtimeOwner) keySyncPipeline(cmd *runtimev1alpha1.Command) (*runtimev1
 // updates as inserts; the hold is given back by the owner when the command is done, whatever way it ends.
 func (n *runtimeOwner) runKeySync(ctx context.Context, cmd *runtimev1alpha1.Command, pc *runtimev1alpha1.PipelineConfig, revision uint64, live bool) (keyRun, error) {
 	var run keyRun
-	processor, err := engine.New(pc)
+	processor, err := n.openEngine(pc)
 	if err != nil {
 		return run, err
 	}

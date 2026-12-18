@@ -20,7 +20,7 @@ func TestRecoveryFaultPartitionRestartAndBacklog(t *testing.T) {
 	targetPath := filepath.Join(root, "target", "inbox.db")
 	open := func(path string) *inbox {
 		t.Helper()
-		box, err := openInbox(path)
+		box, err := openInbox(path, "")
 		if err != nil {
 			t.Fatal(err)
 		}

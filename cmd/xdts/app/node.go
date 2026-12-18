@@ -12,7 +12,6 @@ import (
 	appconfig "xdts.io/mysql/cmd/xdts/app/config"
 	"xdts.io/mysql/cmd/xdts/app/options"
 	"xdts.io/mysql/internal/credential"
-	"xdts.io/mysql/internal/engine/database"
 	"xdts.io/mysql/internal/node"
 	"xdts.io/mysql/internal/store"
 	"xdts.io/mysql/internal/transport"
@@ -21,10 +20,12 @@ import (
 
 func (a *Application) newNodeCommand() *cobra.Command {
 	opts := options.NewNodeOptions(a.loadConfig)
+	configPath := "node.yaml"
 	command := &cobra.Command{
 		Use: "node", Short: "Run the node service", Args: cobra.NoArgs,
+		Long: "Run the node service using a bootstrap configuration file.",
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			cfg, err := opts.Config()
+			cfg, err := opts.Config(configPath)
 			if err != nil {
 				return &serviceError{cause: err, role: "node", bootstrap: true}
 			}
@@ -37,7 +38,7 @@ func (a *Application) newNodeCommand() *cobra.Command {
 			return nil
 		},
 	}
-	opts.AddFlags(command.Flags())
+	command.Flags().StringVar(&configPath, "config", configPath, "path to the node configuration file")
 	return command
 }
 
@@ -46,10 +47,6 @@ type nodeService struct{}
 // Run prepares node dependencies and closes them after its owner stops.
 func (s *nodeService) Run(ctx context.Context, completed appconfig.CompletedConfig) (result error) {
 	cfg, err := completed.BootstrapConfig()
-	if err != nil {
-		return err
-	}
-	sqlLimit, err := database.SQLConnectionLimit()
 	if err != nil {
 		return err
 	}
@@ -76,9 +73,6 @@ func (s *nodeService) Run(ctx context.Context, completed appconfig.CompletedConf
 		return err
 	}
 	defer runtime.Finish(&result)
-	if sqlLimit > 0 {
-		slog.Info("node datasource SQL budget enabled", "max_open", sqlLimit)
-	}
 	stopWatch, err := cfg.WatchLevel(runtime.output.setLevel)
 	if err != nil {
 		return err
@@ -88,6 +82,7 @@ func (s *nodeService) Run(ctx context.Context, completed appconfig.CompletedConf
 	var openBus func() (transport.Bus, error)
 	var nodeState *store.NodeMySQL
 	storagePath := cfg.Node.GetStorage().GetPath()
+	keyFile := cfg.Node.GetStorage().GetKeyFile()
 	if dsn != "" {
 		for _, path := range []string{storagePath, peer.StoragePath} {
 			if stat, err := os.Stat(path); err == nil && stat.Size() != 0 {
@@ -96,10 +91,7 @@ func (s *nodeService) Run(ctx context.Context, completed appconfig.CompletedConf
 				return err
 			}
 		}
-		if os.Getenv("DTS_NODE_KEY_FILE") == "" {
-			return errors.New("shared node storage requires DTS_NODE_KEY_FILE on each replica")
-		}
-		key, err := credential.Local("DTS_NODE_KEY_FILE", "")
+		key, err := credential.Local(keyFile, "")
 		if err != nil {
 			return err
 		}
@@ -125,7 +117,7 @@ func (s *nodeService) Run(ctx context.Context, completed appconfig.CompletedConf
 		}
 		openBus = func() (transport.Bus, error) { return p2p.NewSharedNode(peer, nodeState, key) }
 	} else {
-		storage, err = store.NewSQLite(storagePath)
+		storage, err = store.NewSQLiteWithKeyFile(storagePath, keyFile)
 		openBus = func() (transport.Bus, error) { return runtime.OpenTransport(cfg) }
 	}
 	if err != nil {
@@ -142,7 +134,8 @@ func (s *nodeService) Run(ctx context.Context, completed appconfig.CompletedConf
 		return err
 	}
 	slog.SetDefault(slog.New(runtime.output.Handler(worker.LogWriter(), slog.String("role", "node"), slog.String("node_id", cfg.Node.GetId()))))
-	if sqlLimit > 0 {
+	if sqlLimit := worker.SQLBudgetStats().Limit; sqlLimit > 0 {
+		slog.Info("node datasource SQL budget enabled", "max_open", sqlLimit)
 		monitor, stop := context.WithCancel(ctx)
 		done := make(chan struct{})
 		go func() {
@@ -154,7 +147,7 @@ func (s *nodeService) Run(ctx context.Context, completed appconfig.CompletedConf
 				case <-monitor.Done():
 					return
 				case <-ticker.C:
-					s := database.SQLBudgetStats()
+					s := worker.SQLBudgetStats()
 					slog.Info("node datasource SQL budget", "used", s.Used, "max_open", s.Limit,
 						"used_percent", 100*float64(s.Used)/float64(s.Limit), "waiting", s.Waiting,
 						"wait_total", s.Waits, "wait_ms_total", s.WaitNanos/1e6,

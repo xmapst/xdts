@@ -291,11 +291,11 @@ export function TransportPage() {
             <h3>1. 选择两端能访问的机器</h3>
             <p>
               数据节点和管理端可以兼任中继。需要专用中继时，为它单独创建一个节点，生成并解压部署包。跨网段时填写两端都能访问的固定地址，默认监听
-              TCP 8082。
+              TCP 2088。
             </p>
             <h3>2. 启动专用中继</h3>
             <p>把相同版本的 xdts 放在解压目录，运行以下命令。设备会自动配对和生成身份，无需手工准备证书。</p>
-            <pre className="mono">./xdts relay --config node.yaml</pre>
+            <pre className="mono">./xdts relay</pre>
             <p>保留部署目录。不要给专用中继绑定业务数据源或管道。</p>
             <h3>3. 直接创建 A → B 管道</h3>
             <p>

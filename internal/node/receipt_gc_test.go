@@ -91,7 +91,7 @@ func TestCommandReceiptCompletionFencesOnlyTheDurablyClosedJob(t *testing.T) {
 	}
 	open := func() *runtimeOwner {
 		t.Helper()
-		n, err := newRuntimeOwner(boot, db, &testBus{})
+		n, err := newRuntimeOwner(boot, db, &testBus{}, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

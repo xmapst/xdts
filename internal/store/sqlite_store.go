@@ -229,6 +229,11 @@ var (
 
 // NewSQLite opens a private pure-Go SQLite database and prepares its tables.
 func NewSQLite(path string) (*SQLite, error) {
+	return NewSQLiteWithKeyFile(path, "")
+}
+
+// NewSQLiteWithKeyFile uses an existing encryption key when keyFile is set.
+func NewSQLiteWithKeyFile(path, keyFile string) (*SQLite, error) {
 	if strings.TrimSpace(path) == "" {
 		return nil, errors.New("storage path is required")
 	}
@@ -261,7 +266,7 @@ func NewSQLite(path string) (*SQLite, error) {
 		_ = sqlDB.Close()
 		return nil, fmt.Errorf("migrate runtime store: %w", err)
 	}
-	key, err := credential.Local("DTS_NODE_KEY_FILE", path+".xdts-key")
+	key, err := credential.Local(keyFile, path+".xdts-key")
 	if err != nil {
 		_ = sqlDB.Close()
 		return nil, err

@@ -13,22 +13,20 @@ import (
 
 func TestSQLBudgetConfig(t *testing.T) {
 	for _, tc := range []struct {
-		name, raw string
-		limit     int
-		invalid   bool
+		name    string
+		limit   int64
+		invalid bool
 	}{
-		{"unset", "", 0, false},
-		{"disabled", "0", 0, false},
-		{"too small", "1", 0, true},
-		{"minimum", "2", 2, false},
-		{"maximum", "65535", 65535, false},
-		{"overflow", "65536", 0, true},
-		{"negative", "-1", 0, true},
-		{"suffix", "10s", 0, true},
+		{"disabled", 0, false},
+		{"too small", 1, true},
+		{"minimum", 2, false},
+		{"maximum", 65535, false},
+		{"overflow", 65536, true},
+		{"negative", -1, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			b, err := parseBudget(tc.raw)
-			if (err != nil) != tc.invalid || (b == nil) != (tc.limit == 0) || b != nil && cap(b.slots) != tc.limit {
+			b, err := NewBudget(tc.limit)
+			if (err != nil) != tc.invalid || (b == nil) != (tc.limit == 0 || tc.invalid) || b != nil && b.Stats().Limit != int(tc.limit) {
 				t.Fatalf("budget=%v err=%v", b, err)
 			}
 		})
@@ -36,7 +34,7 @@ func TestSQLBudgetConfig(t *testing.T) {
 }
 
 func TestSQLBudgetSlotLifecycle(t *testing.T) {
-	b, err := parseBudget("2")
+	b, err := NewBudget(2)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +79,7 @@ func TestSQLBudgetSlotLifecycle(t *testing.T) {
 }
 
 func TestSourceSessionsLeaveCapacity(t *testing.T) {
-	b, err := parseBudget("2")
+	b, err := NewBudget(2)
 	if err != nil {
 		t.Fatal(err)
 	}

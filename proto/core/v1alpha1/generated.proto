@@ -332,6 +332,8 @@ message ManagerBootstrap {
   // acknowledgement, and audit records are kept whatever this says.
   optional string historyRetention = 10 [(config_key) = "historyRetention", (omit_empty) = true];
   reserved 11;
+  // credentialKeyFile selects an existing private key for encrypted manager storage.
+  optional string credentialKeyFile = 12 [(config_key) = "credentialKeyFile", (omit_empty) = true];
 }
 
 // NodeBootstrap specifies node identity and local storage.
@@ -344,9 +346,15 @@ message NodeBootstrap {
   StorageConfiguration storage = 5 [(config_key) = "storage", (omit_empty) = true];
   // enrollmentToken authorizes one enrollment within 24 hours of issuance.
   optional string enrollmentToken = 6 [(config_key) = "enrollmentToken", (omit_empty) = true];
+  // sqlMaxOpen limits concurrent datasource SQL connections; zero disables the limit.
+  optional int64 sqlMaxOpen = 7 [(config_key) = "sqlMaxOpen", (omit_empty) = true];
+  // transactionWriteBurst allows transaction-level instead of per-write pacing.
+  optional bool transactionWriteBurst = 8 [(config_key) = "transactionWriteBurst", (omit_empty) = true];
 }
 
 message StorageConfiguration {
   string path = 1 [(config_key) = "path"];
   optional string mysqlDSN = 2 [(config_key) = "mysqlDSN", (omit_empty) = true];
+  // keyFile selects an existing private key for runtime state and the P2P inbox.
+  optional string keyFile = 3 [(config_key) = "keyFile", (omit_empty) = true];
 }

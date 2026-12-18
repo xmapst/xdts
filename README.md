@@ -30,7 +30,7 @@ flowchart LR
 - Manager 校验管理库的存储版本，当前版本为 4。新部署请使用空的专用管理库。
 - Node 通过 GORM 访问纯 Go SQLite（`modernc.org/sqlite`），保存配置、待确认批次、有序窗口、阶段幂等记录、checkpoint 与上报 outbox；超过 8 MiB 的整体快照以 1 MiB 分块、SHA256 清单和同一 SQLite 事务保存，最大 256 MiB，重复保存只更新变化的块。每条管道固定由其 load Node 的 P2P SQLite 持有运行租约、有序控制日志和 checkpoint；管理 MySQL 的 `xdts_p2p_*` 表负责发现，报告与接收游标通过管理领域表原子保存。Node 的独立 P2P SQLite 同时保存可信身份目录、待发报告及确认凭据，并索引已完整落盘的数据文件，避免大消息经 SQLite BLOB/WAL 重复写入；处理回执用于传输去重。
 - Node 在 `node/control` 和 `node/pipelines/<id>` 下分别保存控制状态与各管道状态。待确认批次、窗口和大消息分开持久化，位点确认前先提交事务。节点身份或存储布局不匹配时启动失败。
-- `koanf/v2` 按默认值、文件、`DTS_` 环境变量、命令行选项的顺序覆盖。文件支持 YAML、JSON、TOML，拒绝未知键，文件内不展开环境变量占位符。例子包括 `DTS_MANAGER_SCHEMA_DSN`、`DTS_MANAGER_ADMIN_PASSWORD`、`DTS_P2P_ADVERTISE`、`DTS_LOG_LEVEL` 和 `--log-level`。文件监视器目前只热更新日志级别，无效变更保留旧值。拓扑与管道配置由 Manager 校验并按修订下发。
+- 启动参数统一从配置文件读取。配置加载会校验字段，省略的可选字段使用默认值。`spec.log.level` 支持热更新，无效变更保留旧值。拓扑与管道配置由 Manager 校验并按修订下发。
 
 后端按职责组织为以下子包；Manager 与各 Node 模块分别拥有自己的可变状态，网络回调及工作线程传递独立值。
 
@@ -54,14 +54,14 @@ flowchart LR
 
 ### 节点业务库 SQL 连接预算（可选）
 
-启动节点前可设置 `DTS_NODE_SQL_MAX_OPEN=128`。未设置或为 `0` 时关闭预算；启用时允许 2–65535，修改后重启生效。预算按节点进程计数，涵盖连接池及双向同步的独立写入连接，包括拨号中、使用中和空闲的连接。各 worker 的业务库 SQL 池仍独立，每池最多 4 个连接，启用预算后空闲约 1 秒开始回收。binlog 复制流、节点状态库、Manager 和 Relay 各自管理连接。
+在 `node.yaml` 中设置 `spec.node.sqlMaxOpen` 可限制节点的业务库连接数。省略或设为 `0` 时关闭预算，启用范围是 2–65535，修改后重启生效。预算按节点进程计数，涵盖连接池及双向同步的独立写入连接，包括拨号中、使用中和空闲的连接。各 worker 的业务库 SQL 池仍独立，每池最多 4 个连接，启用预算后空闲约 1 秒开始回收。binlog 复制流、节点状态库、Manager 和 Relay 各自管理连接。
 
 预算耗尽时新拨号等待，受调用方期限及数据源 `timeout`（默认 10 秒）限制。持续采集、全量扫描及按键订正同时持有的源库会话最多占用总额度减一，剩余容量供租约检查、快照锁和目标写入使用。每条正在运行的 Binlog 采集管道会持有一条源库 SQL 会话，给它们和并发任务预留足够额度。短超时可能早于空闲回收。按数据库可用连接数扣除其他业务、复制流和运维预留后，再分配各节点的额度。
 
 ### 监控、限速与恢复
 
 - 启用连接预算后，节点每 30 秒记录 `node datasource SQL budget`，包括占用 `used`、上限 `max_open`、百分比 `used_percent`、排队数 `waiting` 和进程启动以来的 `wait_total`、`wait_ms_total`、`timeout_total`、`cancel_total`。只统计等待连接额度的时间，不含网络、认证和查询。
-- 默认严格执行逐条写入 QPS。仅当目标库允许事务内突发时，启动节点前设置 `DTS_NODE_TRANSACTION_WRITE_BURST=true`。普通目标行写入在获取连接前按每行两次写入预留时间，允许当前事务集中执行，下一事务等待剩余额度；未用完不返还，超额写入仍等待。大批量 INSERT 可能因此降低持续吞吐。不会拆分事务，环路控制等其他路径仍按原规则执行。
+- 默认严格执行逐条写入 QPS。仅当目标库允许事务内突发时，在 `node.yaml` 中将 `spec.node.transactionWriteBurst` 设为 `true` 并重启节点。普通目标行写入在获取连接前按每行两次写入预留时间，允许当前事务集中执行，下一事务等待剩余额度。未用完不返还，超额写入仍等待。大批量 INSERT 可能因此降低持续吞吐。不会拆分事务，环路控制等其他路径仍按原规则执行。
 - 目标故障修复后，可在管道操作菜单选择重启，核对执行节点与管道后确认。该入口复用原 `restart` 命令，不能指定新来源或位点，不清理积压、不强制确认；节点仍在切换配置或执行互斥任务时可能拒绝。查看命令结果及后续 checkpoint 确认恢复，重启成功不等于数据已追平。
 - 一致性明细比较对稀疏差异（至少 16 桶，选中不超过四分之一）且具备单列整数主键的 InnoDB 表，按端独立开启只读可重复读事务，分 8192 键一页，按每组最多 256 键查询命中行。源端有脚本或键不匹配等情况走原路径。仍扫描主键并计入行数上限，不保证物理磁盘读取同比减少；两端没有全局共享快照。
 
@@ -71,22 +71,30 @@ flowchart LR
 
 ### 启动准备
 
-工具链为 Go 1.27.3 和 Node.js 26。先为 Manager 建立空的专用 MySQL 库和独立账号。通过运行环境提供 `DTS_MANAGER_SCHEMA_DSN` 和 `DTS_MANAGER_ADMIN_PASSWORD`，也可以在本机私有配置的 `spec.manager` 下填写 `schemaDSN` 和 `adminPassword`。首次启动后管理员账号以管理库为准。
-
-示例的 `spec.p2p.advertise` 为 `tls://127.0.0.1:8081`，仅适合同机试用。跨机器部署请在首次生成部署包前改成节点可达的地址，例如 `tls://manager.example.org:8081`。部署目录需可写且持久化。生产环境请单独配置[控制台 HTTPS](#控制台-tls-与登录防护)。
+工具链为 Go 1.27.3 和 Node.js 26。先为 Manager 建立空的专用 MySQL 库和独立账号，再构建程序并准备私有工作目录。
 
 ```sh
 npm --prefix web ci
 make all
 ./bin/xdts version
-./bin/xdts manager --config configs/manager.yaml
+install -d -m 700 .temp/manager
+install -m 600 configs/manager.yaml .temp/manager/manager.yaml
+```
+
+编辑工作目录中的 `manager.yaml`，在 `spec.manager` 填写 `schemaDSN` 和初始 `adminPassword`。首次启动后管理员账号以管理库为准。跨机器部署时将 `spec.p2p.advertise` 改为节点可达的地址，例如 `tls://manager.example.org:2088`。部署目录需可写且持久化。生产环境请单独配置[控制台 HTTPS](#控制台-tls-与登录防护)。
+
+```sh
+cd .temp/manager
+../../bin/xdts manager
 ```
 
 `version` 与 `--version` 报告 `cmd/xdts/app/version.go` 里的版本号。发布构建用 `make all VERSION=1.2.3` 在链接时写入，不给 `VERSION` 时保持代码里的号。
 
-CLI 使用 `github.com/spf13/cobra`，按 Kubernetes 常见模式分为薄 `main`、`app`、`app/options` 和 `app/config`。`Options.Config()` 加载并按角色校验配置，`Config.Complete()` 生成独立快照，服务 `Run()` 只接收完成配置。根命令提供 `manager`、`node`、`relay`、`version`；支持 `--config`、`--config=...` 和 `--help` / `-h`。帮助和版本命令不读取配置、不连接服务。参数错误退出 2，配置或运行错误退出 1；进程信号与日志清理在返回退出码前完成。第一个 SIGINT / SIGTERM 触发有序关停，之后信号恢复默认处理：关停卡住时再发一次即按默认行为终止进程，不必等到 SIGKILL。
+CLI 提供 `manager`、`node`、`relay`、`version` 和 `--help` / `-h`。帮助和版本命令可直接运行。参数错误退出 2，配置或运行错误退出 1。第一个 SIGINT / SIGTERM 触发有序关停，之后信号恢复默认处理，关停卡住时再发一次即可终止进程。
 
-启动文件含 `apiVersion`、`kind` 和 `spec`。管理端使用 `ManagerConfiguration`。节点和中继使用各自部署包的 `NodeConfiguration`，默认从当前目录读取 `node.yaml`。节点的逻辑 ID 由管理端生成，与设备的 Device ID 分开管理。
+启动文件含 `apiVersion`、`kind` 和 `spec`。Manager 默认从当前目录读取 `manager.yaml`，Node 和 Relay 默认读取 `node.yaml`，也可以使用 `--config <path>` 指定另一个 JSON、YAML 或 TOML 文件。类型分别为 `ManagerConfiguration` 和 `NodeConfiguration`。节点的逻辑 ID 由管理端生成，与设备的 Device ID 分开管理。服务启动配置不再接受环境变量或其他命令行配置项。
+
+从旧版本升级时，将已有配置转成上述配置文件，并填入原先通过环境变量或命令行设置的启动参数。从原部署目录启动以继续使用原有身份和状态文件。
 
 ### 控制台工作流
 
@@ -507,7 +515,7 @@ Manager 首次启动在配置文件旁创建 `.xdts/manager/`，自动生成集�
 
 `Peer` 和 `PeerSession` 服务定义在 `proto/transport/v1alpha1`。`Coordinate` 用于注册和目录刷新。`PeerCoordinate` 负责运行协调，可内联推送目标节点的权限。`PeerSession` 在同一条端到端 TLS 流上建立 gRPC 控制会话、数据通道和上报通道，使用独立序号及窗口。签名头和投递凭据先于正文验证。数据完整落盘、摘要验证及 inbox 提交后才确认接收。报告由 Manager 完成领域和历史事务后确认。控制日志通过 `Controls` 推送，断开后从本地已应用游标续传。会话丢失时由业务按持久化记录重新投递，未确认的数据仍需重试。
 
-默认示例中 Manager 的管理 HTTP 为 8080、P2P 为 8081，Node 的 P2P 为 8082；同机多个进程须使用独立端口和私有存储路径。Node 的 inbox 位于 `spec.node.storage.path + ".p2p.db"`，数据文件位于其 `.payloads/` 目录，须与运行状态一起持久化。管理库是每个部署的隔离边界，不配置 exchange 或 vhost。
+默认示例中 Manager 的管理 HTTP 为 8080、P2P 为 8081，Node 的 P2P 为 2088；同机多个进程须使用独立端口和私有存储路径。Node 的 inbox 位于 `spec.node.storage.path + ".p2p.db"`，数据文件位于其 `.payloads/` 目录，须与运行状态一起持久化。管理库是每个部署的隔离边界，不配置 exchange 或 vhost。
 
 Node 数据 inbox 总额度为 256 MiB，其中每条数据队列（一条管道一个）最多占一半即 128 MiB，所以一条无人消费的卡住的管道占满自己的份额后，同节点其他管道仍有另一半；控制 inbox 独立保留 64 MiB。额度在读取消息体之前按票据声明的大小预占（计入已落盘的和其他在途投递已预占的），放不下的消息体只被读取校验、不写入磁盘，并以 busy 回应由发送方重试；因此同时到达的投递不会都先写盘再发现没有空间。inbox 已有或已处理过的同一条消息不占额度，重复投递照常得到确认。完整落盘但未被索引的孤儿文件会回收，正在接收的临时文件只在独占存储启动时回收。订阅拥有独立有效期，节点心跳不能让已退出的消费者永久保留路由。
 
@@ -523,7 +531,7 @@ Node 数据 inbox 总额度为 256 MiB，其中每条数据队列（一条管道
 
 Manager 在自动初始化身份后验证本机身份。Node 和 Relay 在首次配对或载入本地身份后验证密钥与证书。已存在的身份目录损坏时应从备份恢复。运行中的依赖故障仍自动恢复；`manager instance restarting` 日志包含失败阶段 `stage`、错误类型 `error_type` 和重试间隔 `retry_in`，不输出任意远端认证错误正文。旧实例退出服务后，Manager 最多等待 30 秒让它收尾（停止运行循环，关闭 P2P 传输和管理库连接）。超过这个时间说明有操作不响应取消；此时 Manager 不在进程内再起新实例（同一个库上不能同时有两个属主），而是记录 `manager instance did not stop in time`（含卡住的步骤 `stage`、触发原因 `trigger` 和等待时长 `waited`）并以退出码 1 结束进程，由 systemd、Docker 或 Kubernetes 等进程管理器重新拉起，所以部署时应启用自动重启。收到停止信号后收尾超时同样以退出码 1 结束。`manager listening` 只代表 HTTP 端口已监听，实际服务就绪以 `manager instance ready` 和 `/readyz` 返回 200 为准。
 
-负载均衡使用 `GET /readyz` 探测，所有已完成初始化且依赖可用的实例均返回 200；尚未就绪或依赖异常的实例返回 503，带 `Retry-After`。`GET /livez` 检查进程存活。控制台请求在 Manager 里排队时，调用方等满 15 秒就得到 `503`，之后 Manager 不再执行这个请求（已经开始执行的无法撤回，其应答可能丢失，结果以再次读取为准）；只是调用方断开连接的请求照常执行，Manager 自己发起的请求与节点上报不受此限。请求在事务提交前失败时不会发布对应配置或命令；outbox 通过持久化的短期派发占用避免多实例同时重复发送，并保留相同消息 ID 的至少一次重试。各 Manager 可处理报告 RPC，以共享管理事务中的报告流高水位去重；切换实例或确认丢失后重试仍沿用同一接收进度。启动配置仍只从 JSON/YAML/TOML 文件读取。
+负载均衡使用 `GET /readyz` 探测，所有已完成初始化且依赖可用的实例均返回 200；尚未就绪或依赖异常的实例返回 503，带 `Retry-After`。`GET /livez` 检查进程存活。控制台请求在 Manager 里排队时，调用方等满 15 秒就得到 `503`，之后 Manager 不再执行这个请求（已经开始执行的无法撤回，其应答可能丢失，结果以再次读取为准）；只是调用方断开连接的请求照常执行，Manager 自己发起的请求与节点上报不受此限。请求在事务提交前失败时不会发布对应配置或命令；outbox 通过持久化的短期派发占用避免多实例同时重复发送，并保留相同消息 ID 的至少一次重试。各 Manager 可处理报告 RPC，以共享管理事务中的报告流高水位去重；切换实例或确认丢失后重试仍沿用同一接收进度。
 
 定时维护使用数据库时钟下的 4 秒任务租约，避免各实例重复扫描过期状态及待发消息；租约不限制其他实例处理 HTTP 或上报，也不产生进程主备角色。派发成功但尚未确认的配置每 10 秒重试，命令按执行进度重试；首次派发不等待重试间隔。派发失败（例如节点不可达）后的重试间隔随连续失败次数从 1 秒起翻倍、最长 60 秒；节点发来 Hello，或离线后重新上报心跳时，等待重试的消息立即重新派发。
 
@@ -579,7 +587,7 @@ make proto
 
 - 单租户。多租户演进需按租户隔离管理库、信任根、身份、路由、存储和权限，当前请分集群部署。
 - 常规部署使用同一版本的 Manager、Relay 和 Node。升级前停止写入分配并排空在途任务，备份管理库、身份目录、节点运行目录和密钥，再依次启动管理端、中继、业务节点。兼容上一版投递协议的 Node 可按上述 SETL 能力协商分批升级。
-- 管理库敏感字段及节点持久化的配置使用 AES-GCM 保护。管理端默认密钥为配置文件旁的 `.xdts/manager/ca.key.xdts-key`，节点默认在相应 SQLite 文件旁生成 `*.xdts-key`。可分别通过 `DTS_CREDENTIAL_KEY_FILE` 和 `DTS_NODE_KEY_FILE` 指向已存在的私有 32 字节二进制密钥文件。限制目录访问，分开保管备份。业务行、暂存增量与日志仍需磁盘级保护。
+- 管理库敏感字段及节点持久化的配置使用 AES-GCM 保护。管理端默认密钥为配置文件旁的 `.xdts/manager/ca.key.xdts-key`，节点默认在相应 SQLite 文件旁生成 `*.xdts-key`。可分别在 `manager.yaml` 的 `spec.manager.credentialKeyFile` 和 `node.yaml` 的 `spec.node.storage.keyFile` 填写已有的私有 32 字节二进制密钥文件路径。限制目录访问，分开保管备份。业务行、暂存增量与日志仍需磁盘级保护。
 - `GET /metrics` 使用控制台会话鉴权。位点差为源端与已提交 GTID 的事务数差。应用延迟来自源事务提交时间到目标提交的差值，队列延迟按入队时间计算。缺少时间或可比较 GTID 时不输出对应样本。跨机计算要求时钟同步。全量进度单独统计行数和批次，中继计数来自当前 Manager 的网络视图。
 - Node 日志异步进入有界队列，最后八分之一保留给 WARN 及以上级别。队列满时丢弃并计数。采集端按字段名移除 RawValue、DSN、密码、token 等敏感值，避免将敏感值放入自由文本。上报复用签名 Protobuf 遥测通道与本地 spool。Manager 本地日志不上报。
 - [Docker 发布验收](tests/docker/README.md)覆盖混合版本和多方向复制、四库数据摘要、浏览器控制台、Relay 中断、Manager 停机及 Node 强杀。另有独立的 Node 主备接管演练。

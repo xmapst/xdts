@@ -16,7 +16,7 @@ func TestFullSyncAdmissionsSurviveNewClaimAndRetireWithCursor(t *testing.T) {
 	db := &receiptJobTestStore{SQLite: testStorage(t)}
 	restore := func() *runtimeOwner {
 		t.Helper()
-		n, err := newRuntimeOwner(bootstrap(), db, &testBus{})
+		n, err := newRuntimeOwner(bootstrap(), db, &testBus{}, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

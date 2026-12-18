@@ -17,7 +17,6 @@ require (
 	github.com/pingcap/tidb/pkg/parser v0.0.0-20261215085116-a68a50eed99c
 	github.com/shopspring/decimal v1.6.0
 	github.com/spf13/cobra v1.10.2
-	github.com/spf13/pflag v1.1.0
 	github.com/xmapst/xslog v0.0.0-20261112103515-9b067c851ba2
 	github.com/yuin/gopher-lua v1.1.2
 	google.golang.org/grpc v1.86.0
@@ -50,6 +49,7 @@ require (
 	github.com/pingcap/failpoint v0.0.0-20261209131121-b465a999a6bc // indirect
 	github.com/pingcap/log v1.1.1-0.20260227082333-572e590d08f1 // indirect
 	github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec // indirect
+	github.com/spf13/pflag v1.1.0 // indirect
 	go.uber.org/atomic v1.12.0 // indirect
 	go.uber.org/multierr v1.11.0 // indirect
 	go.uber.org/zap v1.28.0 // indirect

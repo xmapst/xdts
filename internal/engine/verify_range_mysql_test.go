@@ -18,7 +18,7 @@ import (
 func verifyRangeMySQLConnection(t *testing.T) *sql.Conn {
 	t.Helper()
 	source := mysqlTestSource(t)
-	pool, err := database.New(newDatabaseOperationError)
+	pool, err := database.New(newDatabaseOperationError, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

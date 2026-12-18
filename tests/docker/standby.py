@@ -9,7 +9,6 @@ import json
 import os
 from pathlib import Path
 import re
-import secrets
 import shutil
 import subprocess
 import sys
@@ -42,16 +41,6 @@ FOR EACH ROW INSERT INTO workload.apply_audit(event_id, operation) VALUES (NEW.i
 CREATE TRIGGER workload.audit_update AFTER UPDATE ON workload.events
 FOR EACH ROW INSERT INTO workload.apply_audit(event_id, operation) VALUES (NEW.id, 'U');
 """
-MANAGER_CONFIG = """apiVersion: core.mysql.xdts.io/v1alpha1
-kind: ManagerConfiguration
-spec:
-  p2p:
-    listen: ":2088"
-    advertise: tls://manager:2088
-  manager:
-    listen: ":8080"
-    adminUsername: admin
-"""
 
 
 class StandbyLab(Lab):
@@ -78,15 +67,13 @@ class StandbyLab(Lab):
         with ThreadPoolExecutor() as workers:
             list(workers.map(self.wait_database, DATABASES.items()))
 
-        runtime = self.directory / "manager"
-        runtime.mkdir(mode=0o700)
-        (runtime / "manager.yaml").write_text(MANAGER_CONFIG)
-        admin_env = self.directory / "manager.env"
-        self.secret_file(admin_env, f"DTS_MANAGER_ADMIN_PASSWORD={self.admin}\n"
-                         f"DTS_MANAGER_SCHEMA_DSN=root:{self.password}@tcp(admindb:3306)/xdts_manager\n")
-        self.service("manager", "manager", admin_env, "-p", "127.0.0.1::8080")
+        self.manager_config(key_file="credential.key")
+        self.service("manager", "manager", "-p", "127.0.0.1::8080")
         self.wait_manager()
         self.login()
+        if (self.directory / "manager/.xdts/manager/ca.key.xdts-key").exists():
+            raise RuntimeError("Manager initialized the default key despite an explicit credentialKeyFile")
+        self.report["cases"]["manager_explicit_key"] = True
 
         for node in NODES:
             identity = self.post("/api/nodes", {"name": node, "enabled": True, "listen": ":2088", "advertise": f"tls://{node}:2088"})
@@ -96,11 +83,9 @@ class StandbyLab(Lab):
             package = self.call(f'/api/nodes/{identity["id"]}/deployment', {})
             with tarfile.open(fileobj=io.BytesIO(package), mode="r:gz") as archive:
                 archive.extractall(runtime, filter="data")
-            with os.fdopen(os.open(runtime / "state.key", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as key:
-                key.write(secrets.token_bytes(32))
-            self.secret_file(self.directory / f"{node}.env", "DTS_NODE_KEY_FILE=/runtime/state.key\n"
-                             f"DTS_NODE_STORAGE_MYSQL_DSN=root:{self.password}@tcp(admindb:3306)/xdts_node_{node}\n")
-            self.service(f"{node}-primary", "node", self.directory / f"{node}.env", alias=node)
+            self.create_key_file(runtime / "state.key")
+            self.configure_node(runtime, shared_storage_dsn=f"root:{self.password}@tcp(admindb:3306)/xdts_node_{node}")
+            self.service(f"{node}-primary", "node", alias=node)
 
         def online():
             running = self.docker("inspect", "--format", "{{.State.Running}}",
@@ -131,11 +116,10 @@ class StandbyLab(Lab):
                                  "conflict_policy": "UPSERT", "fullsync_mode": "segmented_replay"}})
         self.pipelines["ab"] = pipeline["id"]
 
-    def service(self, replica, command, env, *options, alias=None):
-        self.run(replica, self.core, "--env-file", str(env), "-e", "DTS_LOG_LEVEL=debug",
-                 "-v", f"{self.directory / replica}:/runtime", "-v", f"{self.options.binary}:/xdts:ro",
-                 "-w", "/runtime", "--entrypoint", "/xdts", *options, self.options.image, command,
-                 "--config", f"{command}.yaml", alias=alias)
+    def service(self, replica, command, *options, alias=None):
+        self.run(replica, self.core, "-v", f"{self.directory / replica}:/runtime",
+                 "-v", f"{self.options.binary}:/xdts:ro", "-w", "/runtime", "--entrypoint", "/xdts",
+                 *options, self.options.image, command, alias=alias)
 
     def owner_token(self, node):
         return self.db_sql("admindb", f"SELECT session FROM xdts_node_{node}.xdts_node_storage_owner WHERE id=1;")
@@ -151,7 +135,7 @@ class StandbyLab(Lab):
             shutil.copytree(primary / "pki", standby / "pki")
             for name in ("node.yaml", "state.key"):
                 shutil.copy2(primary / name, standby / name)
-            self.service(f"{node}-standby", "node", self.directory / f"{node}.env", alias=node)
+            self.service(f"{node}-standby", "node", alias=node)
         wait_for("standbys waiting for the ownership lock", lambda: all(
             "waiting for shared node storage" in self.logs(f"{node}-standby") for node in NODES), timeout=self.options.timeout)
         for node in NODES:

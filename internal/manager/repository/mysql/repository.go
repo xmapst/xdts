@@ -282,11 +282,7 @@ func (r *Repository) rowRegistry() ([]Row, error) {
 }
 
 // New opens the shared database and initializes manager domain tables.
-func New(dsn, keyFile string) (*Repository, error) {
-	key, err := credential.Local("DTS_CREDENTIAL_KEY_FILE", keyFile)
-	if err != nil {
-		return nil, err
-	}
+func New(dsn string, key *credential.Box) (*Repository, error) {
 	db, err := store.OpenSharedMySQL(dsn)
 	if err != nil {
 		return nil, err

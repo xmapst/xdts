@@ -869,6 +869,21 @@ func (e *Engine) recordReceiptResult(receipt batchReceipt, events []*datav1alpha
 	return nil
 }
 
+// Option customizes an Engine at construction time.
+type Option func(*engineOptions)
+
+type engineOptions struct {
+	store                 Store
+	retention             *Retention
+	sqlBudget             *database.Budget
+	transactionWriteBurst bool
+}
+
+// WithSQLBudget shares the node's datasource connection limit with this worker.
+func WithSQLBudget(budget *database.Budget) Option {
+	return func(options *engineOptions) { options.sqlBudget = budget }
+}
+
 // New validates and copies the configuration for a single pipeline worker.
 // Execution records are kept in the store supplied by WithStore; without one
 // the engine can still extract and transform but refuses to load.
@@ -882,15 +897,26 @@ func New(cfg *runtimev1alpha1.PipelineConfig, options ...Option) (*Engine, error
 	if err != nil {
 		return nil, err
 	}
-	connections, err := database.New(newDatabaseOperationError)
+	var settings engineOptions
+	for _, option := range options {
+		option(&settings)
+	}
+	connections, err := database.New(newDatabaseOperationError, settings.sqlBudget)
 	if err != nil {
 		return nil, err
 	}
-	e := &Engine{limits: &limits{}, config: config, databases: connections, mappings: mappings, sourceRules: rules, luaProcessors: luaProcessors, receiptRetry: defaultReceiptRetry()}
-	for _, option := range options {
-		option(e)
-	}
-	return e, nil
+	return &Engine{
+		limits:                &limits{},
+		transactionWriteBurst: settings.transactionWriteBurst,
+		config:                config,
+		databases:             connections,
+		mappings:              mappings,
+		sourceRules:           rules,
+		luaProcessors:         luaProcessors,
+		store:                 settings.store,
+		retention:             settings.retention,
+		receiptRetry:          defaultReceiptRetry(),
+	}, nil
 }
 
 // Validate checks pipeline options, data sources, mappings and Lua scripts.

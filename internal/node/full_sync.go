@@ -583,7 +583,7 @@ func (n *runtimeOwner) runFullSync(ctx context.Context, cmd *runtimev1alpha1.Com
 			resultErr = err
 		}
 	}()
-	processor, err := engine.New(pc, engine.WithStore(n.store))
+	processor, err := n.openEngine(pc, engine.WithStore(n.store))
 	if err != nil {
 		return err
 	}

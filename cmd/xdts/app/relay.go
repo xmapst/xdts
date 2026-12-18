@@ -14,11 +14,13 @@ import (
 
 func (a *Application) newRelayCommand() *cobra.Command {
 	opts := options.NewNodeOptions(a.loadConfig)
-	cmd := &cobra.Command{
+	configPath := "node.yaml"
+	command := &cobra.Command{
 		Use: "relay", Short: "Run a dedicated relay using a device deployment package", Args: cobra.NoArgs,
-		Example: "  xdts relay",
+		Long:    "Run a dedicated relay using a node bootstrap configuration file.",
+		Example: "  xdts relay --config node.yaml",
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			cfg, err := opts.Config()
+			cfg, err := opts.Config(configPath)
 			if err != nil {
 				return &serviceError{cause: err, role: "relay", bootstrap: true}
 			}
@@ -31,8 +33,8 @@ func (a *Application) newRelayCommand() *cobra.Command {
 			return nil
 		},
 	}
-	opts.AddFlags(cmd.Flags())
-	return cmd
+	command.Flags().StringVar(&configPath, "config", configPath, "path to the node configuration file")
+	return command
 }
 
 func runRelay(ctx context.Context, completed appconfig.CompletedConfig) (result error) {

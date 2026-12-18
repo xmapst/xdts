@@ -16,7 +16,7 @@ func TestControlsResumeAfterCheckpointCompaction(t *testing.T) {
 		endpoint = "tls://127.0.0.1:7777"
 		token    = "test-pipeline-token"
 	)
-	box, err := openInbox(filepath.Join(t.TempDir(), "inbox.db"))
+	box, err := openInbox(filepath.Join(t.TempDir(), "inbox.db"), "")
 	if err != nil {
 		t.Fatal(err)
 	}

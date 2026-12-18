@@ -189,7 +189,7 @@ function ResourceEditor({ resource, entity, creating, onClose, onSaved }: Editor
         const address = result.advertise.trim()
         result = {
           ...result,
-          advertise: 'tls://' + address + (address.includes(':') && !address.endsWith(']') ? '' : ':8082'),
+          advertise: 'tls://' + address + (address.includes(':') && !address.endsWith(']') ? '' : ':2088'),
         }
       }
       result = { ...result }

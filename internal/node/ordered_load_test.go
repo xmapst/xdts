@@ -23,7 +23,7 @@ func TestOrderedLoadRestoresPreparedWindowAndStopsAtGaps(t *testing.T) {
 	pipeline := pc.Pipeline.Id
 	restore := func() *runtimeOwner {
 		t.Helper()
-		n, err := newRuntimeOwner(boot, db, &testBus{})
+		n, err := newRuntimeOwner(boot, db, &testBus{}, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

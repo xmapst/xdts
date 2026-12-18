@@ -34,8 +34,7 @@ func (b *Box) Open(context string, data []byte) ([]byte, error) {
 
 // Local opens a 32-byte file or creates one with exclusive access. A key named
 // explicitly by the operator must already exist, so a typo cannot start a cluster.
-func Local(env, fallback string) (*Box, error) {
-	path := os.Getenv(env)
+func Local(path, fallback string) (*Box, error) {
 	create := path == ""
 	if create {
 		path = fallback

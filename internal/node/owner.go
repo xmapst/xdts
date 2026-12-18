@@ -17,6 +17,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"xdts.io/mysql/internal/engine"
+	"xdts.io/mysql/internal/engine/database"
 	"xdts.io/mysql/internal/iproto"
 	"xdts.io/mysql/internal/node/fileinventory"
 	"xdts.io/mysql/internal/node/journal"
@@ -154,6 +155,7 @@ type runtimeOwner struct {
 	topologyCheckedAt   time.Time
 	startedAt           time.Time
 	config              *corev1alpha1.NodeBootstrap
+	sqlBudget           *database.Budget
 	store               store.Interface
 	journal             *journal.Journal
 	encoder             *publication.Encoder
@@ -917,10 +919,6 @@ func (n *runtimeOwner) startWorkers(ctx context.Context) error {
 	return nil
 }
 
-func (n *runtimeOwner) openSource(pc *runtimev1alpha1.PipelineConfig) (source.Processor, error) {
-	return engine.New(pc, engine.WithStore(n.store))
-}
-
 func (n *runtimeOwner) startSource(ctx context.Context, pc *runtimev1alpha1.PipelineConfig) {
 	workerCtx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
@@ -1186,7 +1184,7 @@ func (n *runtimeOwner) startCommand(ctx context.Context, cmd *runtimev1alpha1.Co
 		}
 		exists = true
 	}
-	inspector, err := source.NewInspector(cmd, pc, exists, nil)
+	inspector, err := source.NewInspector(cmd, pc, exists, n.openInspector)
 	complete := func(result *runtimev1alpha1.Command) {
 		n.submit(ctx, requestMessage{kind: "command-complete", command: result})
 	}
@@ -1206,7 +1204,7 @@ func (n *runtimeOwner) startCommand(ctx context.Context, cmd *runtimev1alpha1.Co
 }
 
 // newRuntimeOwner loads and validates durable state before starting any workers.
-func newRuntimeOwner(cfg *corev1alpha1.NodeBootstrap, persistence store.Interface, bus transport.Bus) (*runtimeOwner, error) {
+func newRuntimeOwner(cfg *corev1alpha1.NodeBootstrap, persistence store.Interface, bus transport.Bus, sqlBudget *database.Budget) (*runtimeOwner, error) {
 	if !metav1.ValidID(cfg.GetId()) || len(cfg.GetMessageKey()) < 16 || cfg.HeartbeatIntervalDuration() <= 0 {
 		return nil, errors.New("invalid node bootstrap configuration")
 	}
@@ -1214,9 +1212,10 @@ func newRuntimeOwner(cfg *corev1alpha1.NodeBootstrap, persistence store.Interfac
 		return nil, errors.New("node dependencies are required")
 	}
 	n := &runtimeOwner{requests: queue.New[requestMessage](128), startupDone: make(chan struct{}), ownerDone: make(chan struct{}), config: cfg, store: persistence, journal: journal.New(persistence), bus: bus, logs: queue.New[*telemetryv1alpha1.LogRecord](1024), workers: make(map[string]worker), waits: make(map[string]chan responseMessage), publishJobs: queue.New[journal.Publication](128), publishing: make(map[string]bool), stopping: make(map[string]bool), keyHolds: make(map[string]string)}
+	n.sqlBudget = sqlBudget
 	n.encoder = publication.NewEncoder(cfg.GetId())
 	n.sender = publication.NewSender(bus)
-	stages, stageErr := stagetask.New(stagetask.Config{NodeID: cfg.GetId(), Factory: engineFactory(persistence)}, n.stageCallbacks(), n.encoder, n.sender)
+	stages, stageErr := stagetask.New(stagetask.Config{NodeID: cfg.GetId(), Factory: n.stageEngineFactory()}, n.stageCallbacks(), n.encoder, n.sender)
 	if stageErr != nil {
 		return nil, stageErr
 	}

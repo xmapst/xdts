@@ -2367,8 +2367,10 @@ type ManagerBootstrap struct {
 	// duration such as 720h and at least 24h. Empty keeps them for good. Commands, which answer a late
 	// acknowledgement, and audit records are kept whatever this says.
 	HistoryRetention *string `protobuf:"bytes,10,opt,name=historyRetention,proto3,oneof" json:"historyRetention,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// credentialKeyFile selects an existing private key for encrypted manager storage.
+	CredentialKeyFile *string `protobuf:"bytes,12,opt,name=credentialKeyFile,proto3,oneof" json:"credentialKeyFile,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *ManagerBootstrap) Reset() {
@@ -2471,6 +2473,13 @@ func (x *ManagerBootstrap) GetHistoryRetention() string {
 	return ""
 }
 
+func (x *ManagerBootstrap) GetCredentialKeyFile() string {
+	if x != nil && x.CredentialKeyFile != nil {
+		return *x.CredentialKeyFile
+	}
+	return ""
+}
+
 // NodeBootstrap specifies node identity and local storage.
 type NodeBootstrap struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -2482,8 +2491,12 @@ type NodeBootstrap struct {
 	Storage           *StorageConfiguration `protobuf:"bytes,5,opt,name=storage,proto3" json:"storage,omitempty"`
 	// enrollmentToken authorizes one enrollment within 24 hours of issuance.
 	EnrollmentToken *string `protobuf:"bytes,6,opt,name=enrollmentToken,proto3,oneof" json:"enrollmentToken,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// sqlMaxOpen limits concurrent datasource SQL connections; zero disables the limit.
+	SqlMaxOpen *int64 `protobuf:"varint,7,opt,name=sqlMaxOpen,proto3,oneof" json:"sqlMaxOpen,omitempty"`
+	// transactionWriteBurst allows transaction-level instead of per-write pacing.
+	TransactionWriteBurst *bool `protobuf:"varint,8,opt,name=transactionWriteBurst,proto3,oneof" json:"transactionWriteBurst,omitempty"`
+	unknownFields         protoimpl.UnknownFields
+	sizeCache             protoimpl.SizeCache
 }
 
 func (x *NodeBootstrap) Reset() {
@@ -2558,10 +2571,26 @@ func (x *NodeBootstrap) GetEnrollmentToken() string {
 	return ""
 }
 
+func (x *NodeBootstrap) GetSqlMaxOpen() int64 {
+	if x != nil && x.SqlMaxOpen != nil {
+		return *x.SqlMaxOpen
+	}
+	return 0
+}
+
+func (x *NodeBootstrap) GetTransactionWriteBurst() bool {
+	if x != nil && x.TransactionWriteBurst != nil {
+		return *x.TransactionWriteBurst
+	}
+	return false
+}
+
 type StorageConfiguration struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Path          string                 `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
-	MysqlDSN      *string                `protobuf:"bytes,2,opt,name=mysqlDSN,proto3,oneof" json:"mysqlDSN,omitempty"`
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	Path     string                 `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
+	MysqlDSN *string                `protobuf:"bytes,2,opt,name=mysqlDSN,proto3,oneof" json:"mysqlDSN,omitempty"`
+	// keyFile selects an existing private key for runtime state and the P2P inbox.
+	KeyFile       *string `protobuf:"bytes,3,opt,name=keyFile,proto3,oneof" json:"keyFile,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2606,6 +2635,13 @@ func (x *StorageConfiguration) GetPath() string {
 func (x *StorageConfiguration) GetMysqlDSN() string {
 	if x != nil && x.MysqlDSN != nil {
 		return *x.MysqlDSN
+	}
+	return ""
+}
+
+func (x *StorageConfiguration) GetKeyFile() string {
+	if x != nil && x.KeyFile != nil {
+		return *x.KeyFile
 	}
 	return ""
 }
@@ -2922,7 +2958,7 @@ const file_proto_core_v1alpha1_generated_proto_rawDesc = "" +
 	"\v_maxBackupsB\r\n" +
 	"\v_maxAgeDaysB\x10\n" +
 	"\x0e_rotationHoursB\x0e\n" +
-	"\f_compression\"\xd7\x05\n" +
+	"\f_compression\"\xbb\x06\n" +
 	"\x10ManagerBootstrap\x12+\n" +
 	"\tschemaDSN\x18\x01 \x01(\tB\r\xca\xf3\x18\tschemaDSNR\tschemaDSN\x12+\n" +
 	"\x06listen\x18\x02 \x01(\tB\x0e\xca\xf3\x18\x06listen\xd0\xf3\x18\x01H\x00R\x06listen\x88\x01\x01\x127\n" +
@@ -2940,14 +2976,16 @@ const file_proto_core_v1alpha1_generated_proto_rawDesc = "" +
 	"tlsKeyFile\xd0\xf3\x18\x01H\x05R\n" +
 	"tlsKeyFile\x88\x01\x01\x12I\n" +
 	"\x10historyRetention\x18\n" +
-	" \x01(\tB\x18\xca\xf3\x18\x10historyRetention\xd0\xf3\x18\x01H\x06R\x10historyRetention\x88\x01\x01B\t\n" +
+	" \x01(\tB\x18\xca\xf3\x18\x10historyRetention\xd0\xf3\x18\x01H\x06R\x10historyRetention\x88\x01\x01\x12L\n" +
+	"\x11credentialKeyFile\x18\f \x01(\tB\x19\xca\xf3\x18\x11credentialKeyFile\xd0\xf3\x18\x01H\aR\x11credentialKeyFile\x88\x01\x01B\t\n" +
 	"\a_listenB\r\n" +
 	"\v_sessionTTLB\x13\n" +
 	"\x11_heartbeatTimeoutB\x0e\n" +
 	"\f_pprofListenB\x0e\n" +
 	"\f_tlsCertFileB\r\n" +
 	"\v_tlsKeyFileB\x13\n" +
-	"\x11_historyRetentionJ\x04\b\v\x10\f\"\x9c\x03\n" +
+	"\x11_historyRetentionB\x14\n" +
+	"\x12_credentialKeyFileJ\x04\b\v\x10\f\"\xd8\x04\n" +
 	"\rNodeBootstrap\x12\x16\n" +
 	"\x02id\x18\x01 \x01(\tB\x06\xca\xf3\x18\x02idR\x02id\x12%\n" +
 	"\x04name\x18\x02 \x01(\tB\f\xca\xf3\x18\x04name\xd0\xf3\x18\x01H\x00R\x04name\x88\x01\x01\x12\x1f\n" +
@@ -2955,14 +2993,24 @@ const file_proto_core_v1alpha1_generated_proto_rawDesc = "" +
 	"messageKey\x12L\n" +
 	"\x11heartbeatInterval\x18\x04 \x01(\tB\x19\xca\xf3\x18\x11heartbeatInterval\xd0\xf3\x18\x01H\x01R\x11heartbeatInterval\x88\x01\x01\x12b\n" +
 	"\astorage\x18\x05 \x01(\v27.xdts.io.mysql.proto.core.v1alpha1.StorageConfigurationB\x0f\xca\xf3\x18\astorage\xd0\xf3\x18\x01R\astorage\x12F\n" +
-	"\x0fenrollmentToken\x18\x06 \x01(\tB\x17\xca\xf3\x18\x0fenrollmentToken\xd0\xf3\x18\x01H\x02R\x0fenrollmentToken\x88\x01\x01B\a\n" +
+	"\x0fenrollmentToken\x18\x06 \x01(\tB\x17\xca\xf3\x18\x0fenrollmentToken\xd0\xf3\x18\x01H\x02R\x0fenrollmentToken\x88\x01\x01\x127\n" +
+	"\n" +
+	"sqlMaxOpen\x18\a \x01(\x03B\x12\xca\xf3\x18\n" +
+	"sqlMaxOpen\xd0\xf3\x18\x01H\x03R\n" +
+	"sqlMaxOpen\x88\x01\x01\x12X\n" +
+	"\x15transactionWriteBurst\x18\b \x01(\bB\x1d\xca\xf3\x18\x15transactionWriteBurst\xd0\xf3\x18\x01H\x04R\x15transactionWriteBurst\x88\x01\x01B\a\n" +
 	"\x05_nameB\x14\n" +
 	"\x12_heartbeatIntervalB\x12\n" +
-	"\x10_enrollmentToken\"t\n" +
+	"\x10_enrollmentTokenB\r\n" +
+	"\v_sqlMaxOpenB\x18\n" +
+	"\x16_transactionWriteBurst\"\xb0\x01\n" +
 	"\x14StorageConfiguration\x12\x1c\n" +
 	"\x04path\x18\x01 \x01(\tB\b\xca\xf3\x18\x04pathR\x04path\x121\n" +
-	"\bmysqlDSN\x18\x02 \x01(\tB\x10\xca\xf3\x18\bmysqlDSN\xd0\xf3\x18\x01H\x00R\bmysqlDSN\x88\x01\x01B\v\n" +
-	"\t_mysqlDSN:>\n" +
+	"\bmysqlDSN\x18\x02 \x01(\tB\x10\xca\xf3\x18\bmysqlDSN\xd0\xf3\x18\x01H\x00R\bmysqlDSN\x88\x01\x01\x12.\n" +
+	"\akeyFile\x18\x03 \x01(\tB\x0f\xca\xf3\x18\akeyFile\xd0\xf3\x18\x01H\x01R\akeyFile\x88\x01\x01B\v\n" +
+	"\t_mysqlDSNB\n" +
+	"\n" +
+	"\b_keyFile:>\n" +
 	"\n" +
 	"config_key\x12\x1d.google.protobuf.FieldOptions\x18\xb9\x8e\x03 \x01(\tR\tconfigKey:>\n" +
 	"\n" +

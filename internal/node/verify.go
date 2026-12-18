@@ -8,7 +8,6 @@ import (
 	"sync"
 	"time"
 
-	"xdts.io/mysql/internal/engine"
 	"xdts.io/mysql/internal/iproto"
 	"xdts.io/mysql/internal/transport"
 	metav1 "xdts.io/mysql/proto/meta/v1"
@@ -177,7 +176,7 @@ func (n *runtimeOwner) rememberVerify(id string, deadline, now time.Time) {
 
 // runVerify does the stage on an engine of its own, which is closed with it.
 func (n *runtimeOwner) runVerify(ctx context.Context, pc *runtimev1alpha1.PipelineConfig, request *runtimev1alpha1.VerifyRequest) (*runtimev1alpha1.VerifyResult, error) {
-	processor, err := engine.New(pc)
+	processor, err := n.openEngine(pc)
 	if err != nil {
 		return nil, err
 	}

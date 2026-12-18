@@ -21,7 +21,7 @@ type ErrorFactory func(operation string, cause error) error
 type Pool struct {
 	connections map[string]*sql.DB
 	error       ErrorFactory
-	budget      *connectionBudget
+	budget      *Budget
 }
 
 // Open validates current source options before reusing or preparing its SQL handle.
@@ -85,15 +85,11 @@ func (p *Pool) Close() error {
 	return result
 }
 
-// New creates a connection owner with explicitly supplied diagnostic semantics.
-// No connections are opened until a caller invokes Open.
-func New(factory ErrorFactory) (*Pool, error) {
+// New creates a connection owner with the supplied diagnostic factory and
+// optional shared budget. Connections are opened on demand.
+func New(factory ErrorFactory, budget *Budget) (*Pool, error) {
 	if factory == nil {
 		return nil, errors.New("database error factory is required")
-	}
-	budget, err := processBudget()
-	if err != nil {
-		return nil, err
 	}
 	return &Pool{connections: make(map[string]*sql.DB), error: factory, budget: budget}, nil
 }

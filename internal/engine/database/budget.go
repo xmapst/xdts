@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"net"
-	"os"
-	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -13,36 +11,28 @@ import (
 	corev1alpha1 "xdts.io/mysql/proto/core/v1alpha1"
 )
 
-// A node process may have many workers, each with several private pools.
-// Freeze the budget before node bootstrap; changing it requires a restart.
-var processBudget = sync.OnceValues(func() (*connectionBudget, error) {
-	return parseBudget(os.Getenv("DTS_NODE_SQL_MAX_OPEN"))
-})
-
-func parseBudget(raw string) (*connectionBudget, error) {
-	if raw == "" {
-		return nil, nil
+// ValidateBudgetLimit checks the node's datasource connection limit.
+func ValidateBudgetLimit(limit int64) error {
+	if limit != 0 && (limit < 2 || limit > 65535) {
+		return errors.New("spec.node.sqlMaxOpen must be 0 or an integer between 2 and 65535")
 	}
-	n, err := strconv.ParseUint(raw, 10, 16)
-	if err != nil || n == 1 {
-		return nil, errors.New("DTS_NODE_SQL_MAX_OPEN must be 0 or an integer between 2 and 65535")
-	}
-	if n == 0 {
-		return nil, nil
-	}
-	return &connectionBudget{slots: make(chan struct{}, n), sourceSessions: make(chan struct{}, n-1)}, nil
+	return nil
 }
 
-// SQLConnectionLimit validates the node setting before opening any storage.
-func SQLConnectionLimit() (int, error) {
-	budget, err := processBudget()
-	if budget == nil {
-		return 0, err
+// NewBudget constructs the shared limit for a node's datasource pools.
+// Zero disables the limit.
+func NewBudget(limit int64) (*Budget, error) {
+	if err := ValidateBudgetLimit(limit); err != nil {
+		return nil, err
 	}
-	return cap(budget.slots), nil
+	if limit == 0 {
+		return nil, nil
+	}
+	return &Budget{slots: make(chan struct{}, limit), sourceSessions: make(chan struct{}, limit-1)}, nil
 }
 
-type connectionBudget struct {
+// Budget tracks datasource connections across a node's workers.
+type Budget struct {
 	slots                             chan struct{}
 	sourceSessions                    chan struct{}
 	waiting                           atomic.Int64
@@ -79,7 +69,7 @@ func (p *Pool) ReserveSourceSession(ctx context.Context, source *corev1alpha1.Da
 // to other workers before the default dial timeout expires.
 const budgetIdleTime = time.Second
 
-func (b *connectionBudget) dial(ctx context.Context, network, address string) (net.Conn, error) {
+func (b *Budget) dial(ctx context.Context, network, address string) (net.Conn, error) {
 	if err := b.acquire(ctx); err != nil {
 		return nil, err
 	}
@@ -102,7 +92,7 @@ func (b *connectionBudget) dial(ctx context.Context, network, address string) (n
 
 type budgetConn struct {
 	*net.TCPConn
-	budget *connectionBudget
+	budget *Budget
 	once   sync.Once
 	err    error
 }

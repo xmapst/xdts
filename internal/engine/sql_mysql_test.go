@@ -42,7 +42,7 @@ func TestMySQLMixedCommit(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer local.Close()
-	pool, err := database.New(newDatabaseOperationError)
+	pool, err := database.New(newDatabaseOperationError, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

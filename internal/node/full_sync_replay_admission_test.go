@@ -22,7 +22,7 @@ func TestFullSyncReplayAdmissionTracksReadAndCommit(t *testing.T) {
 	db := &receiptJobTestStore{SQLite: testStorage(t)}
 	restore := func() *runtimeOwner {
 		t.Helper()
-		n, err := newRuntimeOwner(bootstrap(), db, &testBus{})
+		n, err := newRuntimeOwner(bootstrap(), db, &testBus{}, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -193,7 +193,7 @@ func TestFullSyncReplaySerialExtractFiltersUnencodableInput(t *testing.T) {
 	pair.Script = &core.Script{Id: "filter", Script: "function process(row) return false end"}
 	pipeline := pc.Pipeline.Id
 	db := testStorage(t)
-	n, err := newRuntimeOwner(bootstrap(), db, &testBus{})
+	n, err := newRuntimeOwner(bootstrap(), db, &testBus{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -231,7 +231,7 @@ func TestFullSyncReplaySerialExtractFiltersUnencodableInput(t *testing.T) {
 	if err := (<-reply).err; err != nil {
 		t.Fatal(err)
 	}
-	n, err = newRuntimeOwner(bootstrap(), db, &testBus{})
+	n, err = newRuntimeOwner(bootstrap(), db, &testBus{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

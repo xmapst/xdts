@@ -32,7 +32,7 @@ func TestBlockedPipelineReportsIndependentlyAcrossRevisions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	owner, err := newRuntimeOwner(bootstrap(), scoped, bus)
+	owner, err := newRuntimeOwner(bootstrap(), scoped, bus, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

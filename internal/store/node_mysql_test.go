@@ -18,7 +18,7 @@ func TestSharedNodeStorageTakeover(t *testing.T) {
 	if dsn == "" {
 		t.Skip("requires a dedicated empty MySQL test database")
 	}
-	key, err := credential.Local("XDTS_TEST_NODE_MYSQL_KEY", filepath.Join(t.TempDir(), "key"))
+	key, err := credential.Local(os.Getenv("XDTS_TEST_NODE_MYSQL_KEY"), filepath.Join(t.TempDir(), "key"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -23,7 +23,7 @@ const (
 )
 
 // DefaultDeviceListen is the shared listener address for a node or relay.
-const DefaultDeviceListen = ":8082"
+const DefaultDeviceListen = ":2088"
 
 // Config supplies one peer's listener, discovery endpoints and private storage.
 // ID and Token are required for a Node. Managers use shared database authority.
@@ -34,6 +34,7 @@ type Config struct {
 	Listen, Advertise         string
 	Managers                  []string
 	StoragePath               string
+	StorageKeyFile            string
 	PublishTimeout            time.Duration
 	RetryLimit                int
 	CAFile, CertFile, KeyFile string

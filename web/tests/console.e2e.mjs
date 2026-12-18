@@ -17,15 +17,21 @@ test('embedded console: login, live workspace, pipeline restart, reload, logout'
   const dir = await mkdtemp(join(tmpdir(), 'xdts-browser-'))
   const password = 'Test!' + randomUUID()
   const url = 'http://127.0.0.1:18083'
-  await writeFile(join(dir, 'manager.yaml'), 'apiVersion: core.mysql.xdts.io/v1alpha1\nkind: ManagerConfiguration\nspec:\n  manager:\n    adminUsername: admin\n')
-  const child = spawn(resolve(process.env.XDTS_TEST_BINARY || '../bin/xdts'), ['manager', '--config', 'manager.yaml'], {
+  const dsn = `integration:${process.env.XDTS_TEST_MYSQL_PASSWORD}@tcp(127.0.0.1:${port})/xdts_test?parseTime=true`
+  await writeFile(join(dir, 'manager.yaml'), `apiVersion: core.mysql.xdts.io/v1alpha1
+kind: ManagerConfiguration
+spec:
+  p2p:
+    listen: '127.0.0.1:18084'
+    advertise: 'tls://127.0.0.1:18084'
+  manager:
+    listen: '127.0.0.1:18083'
+    adminUsername: admin
+    adminPassword: ${JSON.stringify(password)}
+    schemaDSN: ${JSON.stringify(dsn)}
+`, { mode: 0o600 })
+  const child = spawn(resolve(process.env.XDTS_TEST_BINARY || '../bin/xdts'), ['manager'], {
     cwd: dir, stdio: ['ignore', 'inherit', 'inherit'],
-    env: {
-      PATH: process.env.PATH, HOME: dir,
-      DTS_MANAGER_SCHEMA_DSN: `integration:${process.env.XDTS_TEST_MYSQL_PASSWORD}@tcp(127.0.0.1:${port})/xdts_test?parseTime=true`,
-      DTS_MANAGER_ADMIN_PASSWORD: password, DTS_MANAGER_ADMIN_USERNAME: 'admin',
-      DTS_MANAGER_LISTEN: '127.0.0.1:18083', DTS_P2P_LISTEN: '127.0.0.1:18084', DTS_P2P_ADVERTISE: 'tls://127.0.0.1:18084',
-    },
   })
   t.after(async () => {
     if (child.exitCode === null && child.signalCode === null && child.pid) {

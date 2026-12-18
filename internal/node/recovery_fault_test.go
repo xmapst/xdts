@@ -21,7 +21,7 @@ func TestRecoveryFaultPartitionBacklogAndSourceRestart(t *testing.T) {
 		Position: &core.Position{File: "bin.000001", Offset: 4}}
 	restart := func() *runtimeOwner {
 		t.Helper()
-		owner, err := newRuntimeOwner(bootstrap(), db, &testBus{})
+		owner, err := newRuntimeOwner(bootstrap(), db, &testBus{}, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

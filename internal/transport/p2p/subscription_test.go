@@ -72,7 +72,7 @@ func awaitQueueCount(t *testing.T, box *inbox, want int) {
 }
 
 func TestPipelineDispatchParallelTransformsAndOrderedLoads(t *testing.T) {
-	box, err := openInbox(filepath.Join(t.TempDir(), "inbox.db"))
+	box, err := openInbox(filepath.Join(t.TempDir(), "inbox.db"), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +141,7 @@ func TestPipelineDispatchParallelTransformsAndOrderedLoads(t *testing.T) {
 
 func TestPipelineCancelRedeliversOnlyUnsettledRows(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "inbox.db")
-	box, err := openInbox(path)
+	box, err := openInbox(path, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -176,7 +176,7 @@ func TestPipelineCancelRedeliversOnlyUnsettledRows(t *testing.T) {
 	if err := box.close(); err != nil {
 		t.Fatal(err)
 	}
-	box, err = openInbox(path)
+	box, err = openInbox(path, "")
 	if err != nil {
 		t.Fatal(err)
 	}

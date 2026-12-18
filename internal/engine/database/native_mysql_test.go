@@ -21,16 +21,15 @@ func TestMySQLNativeWorkerBudget(t *testing.T) {
 	if err != nil || p == 0 {
 		t.Fatal("invalid test port")
 	}
-	budget, err := parseBudget("2")
+	budget, err := NewBudget(2)
 	if err != nil {
 		t.Fatal(err)
 	}
 	worker := func() *Pool {
-		pool, err := New(func(_ string, err error) error { return err })
+		pool, err := New(func(_ string, err error) error { return err }, budget)
 		if err != nil {
 			t.Fatal(err)
 		}
-		pool.budget = budget
 		t.Cleanup(func() { pool.Close() })
 		return pool
 	}

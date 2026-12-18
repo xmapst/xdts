@@ -5,14 +5,14 @@ import (
 	bootstrapconfig "xdts.io/mysql/internal/config"
 )
 
-// NodeOptions owns command flags and the node configuration loader.
+// NodeOptions loads the device configuration from a configuration file.
 type NodeOptions struct {
 	bootstrapOptions
 }
 
 // Config loads and validates settings for the node role.
-func (o *NodeOptions) Config() (*appconfig.Config, error) {
-	cfg, err := o.load()
+func (o *NodeOptions) Config(path string) (*appconfig.Config, error) {
+	cfg, err := o.load(path)
 	if err != nil {
 		return nil, err
 	}
@@ -25,7 +25,5 @@ func (o *NodeOptions) Config() (*appconfig.Config, error) {
 // NewNodeOptions prepares independent node options with a replaceable loader.
 // A nil loader selects the process bootstrap configuration loader.
 func NewNodeOptions(loadConfig func(string) (*bootstrapconfig.Config, error)) *NodeOptions {
-	opts := newBootstrapOptions(loadConfig)
-	opts.ConfigFile = "node.yaml"
-	return &NodeOptions{bootstrapOptions: opts}
+	return &NodeOptions{bootstrapOptions: bootstrapOptions{loader: loadConfig}}
 }

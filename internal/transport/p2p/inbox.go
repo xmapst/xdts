@@ -532,7 +532,7 @@ func (i *inbox) count(ctx context.Context, queue string) (int, error) {
 	return int(count), err
 }
 
-func openInbox(path string) (*inbox, error) {
+func openInbox(path, keyFile string) (*inbox, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, errors.New("create P2P inbox directory failed")
 	}
@@ -568,7 +568,7 @@ func openInbox(path string) (*inbox, error) {
 		_ = sqlDB.Close()
 		return nil, err
 	}
-	key, err := credential.Local("DTS_NODE_KEY_FILE", path+".xdts-key")
+	key, err := credential.Local(keyFile, path+".xdts-key")
 	if err != nil {
 		_ = sqlDB.Close()
 		return nil, err

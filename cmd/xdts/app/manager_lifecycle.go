@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"xdts.io/mysql/internal/config"
+	"xdts.io/mysql/internal/credential"
 	"xdts.io/mysql/internal/manager"
 	"xdts.io/mysql/internal/manager/pki"
 	"xdts.io/mysql/internal/manager/repository/mysql"
@@ -231,7 +232,13 @@ func (s *managerService) stopInstance(teardown *instanceTeardown, result *error)
 func (s *managerService) runInstance(ctx context.Context, cfg *config.Config, gate *managerReadinessHandler, openDefaultBus func(*config.Config) (transport.Bus, error)) (err error) {
 	openStorage := s.openStorage
 	if openStorage == nil {
-		openStorage = func(dsn string) (managerStorage, error) { return mysql.New(dsn, cfg.SigningKeyPath()+".xdts-key") }
+		openStorage = func(dsn string) (managerStorage, error) {
+			key, err := credential.Local(cfg.Manager.GetCredentialKeyFile(), cfg.SigningKeyPath()+".xdts-key")
+			if err != nil {
+				return nil, err
+			}
+			return mysql.New(dsn, key)
+		}
 	}
 	storage, err := openStorage(cfg.Manager.GetSchemaDSN())
 	if err != nil {

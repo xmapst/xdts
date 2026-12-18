@@ -180,7 +180,7 @@ func TestConsistentSnapshotMaterializationOnMySQL(t *testing.T) {
 	claim := &runtime.PipelineControl{PipelineId: pc.Pipeline.Id, SourceId: pc.Pipeline.SourceId, Generation: 3, SnapshotGeneration: 3,
 		Leadership: "first-lease", Initialized: true, Position: parked}
 	cfg.DBName = stateName
-	key, err := credential.Local("XDTS_TEST_STAGED_SNAPSHOT_KEY", filepath.Join(t.TempDir(), "key"))
+	key, err := credential.Local(os.Getenv("XDTS_TEST_STAGED_SNAPSHOT_KEY"), filepath.Join(t.TempDir(), "key"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -328,7 +328,7 @@ func stagedTestCommand() (*runtime.Command, *runtime.PipelineConfig) {
 
 func stagedTestOwner(t *testing.T, db store.Interface, cmd *runtime.Command, pc *runtime.PipelineConfig, claim *runtime.PipelineControl) *runtimeOwner {
 	t.Helper()
-	n, err := newRuntimeOwner(bootstrap(), db, &testBus{})
+	n, err := newRuntimeOwner(bootstrap(), db, &testBus{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

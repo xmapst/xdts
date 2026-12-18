@@ -20,10 +20,12 @@ import (
 
 func (a *Application) newManagerCommand() *cobra.Command {
 	opts := options.NewManagerOptions(a.loadConfig)
+	configPath := "manager.yaml"
 	command := &cobra.Command{
 		Use: "manager", Short: "Run the manager service", Args: cobra.NoArgs,
+		Long: "Run the manager service using a bootstrap configuration file.",
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			cfg, err := opts.Config()
+			cfg, err := opts.Config(configPath)
 			if err != nil {
 				return &serviceError{cause: err, role: "manager", bootstrap: true}
 			}
@@ -36,7 +38,7 @@ func (a *Application) newManagerCommand() *cobra.Command {
 			return nil
 		},
 	}
-	opts.AddFlags(command.Flags())
+	command.Flags().StringVar(&configPath, "config", configPath, "path to the manager configuration file")
 	return command
 }
 

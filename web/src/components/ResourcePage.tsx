@@ -665,7 +665,7 @@ export function ResourcePage({ resource }: { resource: Resource }) {
         <section className="panel setup-next" aria-label="下一步">
           <div>
             <strong>{resource === 'nodes' ? `部署 ${savedTitle}` : `已创建 ${savedTitle}`}</strong>
-            <p>{resource === 'nodes' ? <>下载并解压部署包，在节点机器上运行 <code>./xdts node --config node.yaml</code>。</>
+            <p>{resource === 'nodes' ? <>在节点机器上解压部署包，进入部署目录后运行 <code>./xdts node</code>。</>
               : resource === 'sources' ? '在所属节点测试能否连接 MySQL，再创建同步管道。'
                 : resource === 'channels' ? '添加从源库到目标库的同步管道。'
                   : resource === 'mappings' ? '在管道中选择这条映射以同步对应的表。'

@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"xdts.io/mysql/internal/engine/database"
 	"xdts.io/mysql/internal/store"
 	"xdts.io/mysql/internal/transport"
 	corev1alpha1 "xdts.io/mysql/proto/core/v1alpha1"
@@ -120,7 +121,7 @@ func pipelineStore(storage store.Interface, id string) (*store.Scope, error) {
 }
 
 // prepareModuleStorage initializes the control store before publishing the module index.
-func prepareModuleStorage(cfg *corev1alpha1.NodeBootstrap, storage store.Interface, bus transport.Bus) error {
+func prepareModuleStorage(cfg *corev1alpha1.NodeBootstrap, storage store.Interface, bus transport.Bus, sqlBudget *database.Budget) error {
 	var layout moduleLayout
 	found, err := storage.Load("node/module-layout", &layout)
 	if err != nil {
@@ -146,7 +147,7 @@ func prepareModuleStorage(cfg *corev1alpha1.NodeBootstrap, storage store.Interfa
 	if err != nil {
 		return err
 	}
-	owner, err := newRuntimeOwner(cfg, controlStore, bus)
+	owner, err := newRuntimeOwner(cfg, controlStore, bus, sqlBudget)
 	if err != nil {
 		return err
 	}

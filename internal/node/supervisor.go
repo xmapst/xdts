@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"xdts.io/mysql/internal/engine/database"
 	"xdts.io/mysql/internal/store"
 	"xdts.io/mysql/internal/transport"
 	corev1alpha1 "xdts.io/mysql/proto/core/v1alpha1"
@@ -56,6 +57,7 @@ type supervisor struct {
 	results     chan pipelineReconciliation
 	done        chan struct{}
 	bootstrap   *corev1alpha1.NodeBootstrap
+	sqlBudget   *database.Budget
 	storage     store.Interface
 	bus         transport.Bus
 	reports     *reporter
@@ -240,7 +242,7 @@ func (s *supervisor) openPipelineOwner(ctx context.Context, cfg *runtimev1alpha1
 	if err != nil {
 		return nil, err
 	}
-	owner, err := newRuntimeOwner(s.bootstrap, scoped, s.bus)
+	owner, err := newRuntimeOwner(s.bootstrap, scoped, s.bus, s.sqlBudget)
 	if err != nil {
 		return nil, err
 	}
@@ -350,7 +352,7 @@ func (s *supervisor) drainRetiredReports(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	owner, err := newRuntimeOwner(s.bootstrap, scoped, s.bus)
+	owner, err := newRuntimeOwner(s.bootstrap, scoped, s.bus, s.sqlBudget)
 	if err != nil {
 		return err
 	}
@@ -400,8 +402,8 @@ func (p *retryPolicy) settle(now time.Time) {
 	}
 }
 
-func newSupervisor(cfg *corev1alpha1.NodeBootstrap, storage store.Interface, bus transport.Bus, reports *reporter, epoch string, known []string) (*supervisor, error) {
-	s := &supervisor{requests: make(chan applyRequest), results: make(chan pipelineReconciliation), done: make(chan struct{}), bootstrap: cfg.DeepCopy(), storage: storage, bus: bus, reports: reports, metricEpoch: epoch, entries: make(map[string]*runtimeOwner), states: make(map[string]*pipelineReconciliationState), verifySlot: new(verifySlot)}
+func newSupervisor(cfg *corev1alpha1.NodeBootstrap, storage store.Interface, bus transport.Bus, sqlBudget *database.Budget, reports *reporter, epoch string, known []string) (*supervisor, error) {
+	s := &supervisor{requests: make(chan applyRequest), results: make(chan pipelineReconciliation), done: make(chan struct{}), bootstrap: cfg.DeepCopy(), sqlBudget: sqlBudget, storage: storage, bus: bus, reports: reports, metricEpoch: epoch, entries: make(map[string]*runtimeOwner), states: make(map[string]*pipelineReconciliationState), verifySlot: new(verifySlot)}
 	if _, err := storage.Load("node/supervisor/index", &s.index); err != nil {
 		return nil, err
 	}

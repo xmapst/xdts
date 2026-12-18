@@ -17,9 +17,6 @@ type Store interface {
 	Save(key string, value any) error
 }
 
-// Option customizes an Engine at construction time.
-type Option func(*Engine)
-
 // batchReceipt records a target batch which has been committed. Skipped holds
 // the indexes of rows rejected under skip_load_exception so a replay reports
 // the same outcome.
@@ -135,7 +132,7 @@ func (e *Engine) saveReceipt(ctx context.Context, batch string, receipt batchRec
 // WithStore binds the node-local runtime store used by the load stage for batch
 // receipts, row skips, DDL journals and DDL skips.
 func WithStore(store Store) Option {
-	return func(e *Engine) { e.store = store }
+	return func(options *engineOptions) { options.store = store }
 }
 
 func defaultReceiptRetry() receiptRetry {

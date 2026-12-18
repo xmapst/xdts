@@ -9,7 +9,6 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 
@@ -22,6 +21,7 @@ import (
 	"github.com/knadh/koanf/v2"
 	"google.golang.org/protobuf/proto"
 
+	"xdts.io/mysql/internal/engine/database"
 	"xdts.io/mysql/internal/transport/p2p"
 	corev1alpha1 "xdts.io/mysql/proto/core/v1alpha1"
 	metav1 "xdts.io/mysql/proto/meta/v1"
@@ -39,7 +39,6 @@ const (
 type Config struct {
 	IdentityDir string                         `json:"-"`
 	FilePath    string                         `json:"-"`
-	LevelFlag   string                         `json:"-"`
 	KindMeta    *metav1.KindMeta               `json:"-"`
 	P2P         *corev1alpha1.P2PConfiguration `json:"p2p"`
 	Log         *corev1alpha1.LogConfiguration `json:"log"`
@@ -52,7 +51,7 @@ func (c *Config) Clone() *Config {
 	if c == nil {
 		return nil
 	}
-	return &Config{IdentityDir: c.IdentityDir, FilePath: c.FilePath, LevelFlag: c.LevelFlag, KindMeta: cloneSection(c.KindMeta), P2P: cloneSection(c.P2P), Log: cloneSection(c.Log), Manager: cloneSection(c.Manager), Node: cloneSection(c.Node)}
+	return &Config{IdentityDir: c.IdentityDir, FilePath: c.FilePath, KindMeta: cloneSection(c.KindMeta), P2P: cloneSection(c.P2P), Log: cloneSection(c.Log), Manager: cloneSection(c.Manager), Node: cloneSection(c.Node)}
 }
 
 // Validate checks shared bootstrap settings without accessing remote services.
@@ -92,6 +91,9 @@ func (c *Config) validateManagerSettings() error {
 }
 
 func (c *Config) validateNodeSettings() error {
+	if err := database.ValidateBudgetLimit(c.Node.GetSqlMaxOpen()); err != nil {
+		return err
+	}
 	if heartbeatInterval, err := time.ParseDuration(c.Node.GetHeartbeatInterval()); err != nil || heartbeatInterval < minHeartbeatInterval {
 		return errors.New("spec.node.heartbeatInterval must be a duration of at least 100ms")
 	}
@@ -105,6 +107,9 @@ func (c *Config) validateNodeSettings() error {
 		database, err := mysql.ParseDSN(dsn)
 		if err != nil || strings.TrimSpace(database.DBName) == "" || strings.TrimSpace(database.User) == "" {
 			return errors.New("spec.node.storage.mysqlDSN must identify a dedicated MySQL database and username")
+		}
+		if c.Node.GetStorage().GetKeyFile() == "" {
+			return errors.New("spec.node.storage.keyFile is required for shared MySQL storage")
 		}
 	}
 	return nil
@@ -174,6 +179,7 @@ func (c *Config) TransportConfig() p2p.Config {
 	}
 	cfg.ID, cfg.Token = c.Node.GetId(), c.Node.GetMessageKey()
 	cfg.StoragePath = c.Node.GetStorage().GetPath() + ".p2p.db"
+	cfg.StorageKeyFile = c.Node.GetStorage().GetKeyFile()
 	cfg.EnrollmentToken = c.Node.GetEnrollmentToken()
 	for endpoint := range strings.SplitSeq(c.P2P.GetManagers(), ",") {
 		if endpoint = strings.TrimSpace(endpoint); endpoint != "" {
@@ -189,30 +195,34 @@ func (c *Config) defaults() map[string]any {
 	values["p2p.retryLimit"] = int64(3)
 	if c.KindMeta.GetKind() == corev1alpha1.KindManagerConfiguration {
 		maps.Copy(values, map[string]any{
-			"p2p.listen":               "127.0.0.1:8081",
-			"p2p.advertise":            "tls://127.0.0.1:8081",
-			"manager.listen":           ":8080",
-			"manager.sessionTTL":       "8h",
-			"manager.heartbeatTimeout": "30s",
-			"manager.historyRetention": "",
-			"manager.pprofListen":      "",
-			"manager.tlsCertFile":      "",
-			"manager.tlsKeyFile":       "",
-			"manager.schemaDSN":        "",
-			"manager.adminUsername":    "",
-			"manager.adminPassword":    "",
+			"p2p.listen":                "127.0.0.1:8081",
+			"p2p.advertise":             "tls://127.0.0.1:8081",
+			"manager.listen":            ":8080",
+			"manager.sessionTTL":        "8h",
+			"manager.heartbeatTimeout":  "30s",
+			"manager.historyRetention":  "",
+			"manager.pprofListen":       "",
+			"manager.tlsCertFile":       "",
+			"manager.tlsKeyFile":        "",
+			"manager.credentialKeyFile": "",
+			"manager.schemaDSN":         "",
+			"manager.adminUsername":     "",
+			"manager.adminPassword":     "",
 		})
 	} else {
 		maps.Copy(values, map[string]any{
-			"p2p.listen":             p2p.DefaultDeviceListen,
-			"p2p.advertise":          "",
-			"p2p.managers":           "",
-			"node.id":                "",
-			"node.name":              "",
-			"node.enrollmentToken":   "",
-			"node.heartbeatInterval": "5s",
-			"node.storage.path":      "data/runtime.db",
-			"node.storage.mysqlDSN":  "",
+			"p2p.listen":                 p2p.DefaultDeviceListen,
+			"p2p.advertise":              "",
+			"p2p.managers":               "",
+			"node.id":                    "",
+			"node.name":                  "",
+			"node.enrollmentToken":       "",
+			"node.heartbeatInterval":     "5s",
+			"node.storage.path":          "data/runtime.db",
+			"node.storage.mysqlDSN":      "",
+			"node.storage.keyFile":       "",
+			"node.sqlMaxOpen":            int64(0),
+			"node.transactionWriteBurst": false,
 		})
 	}
 	return values
@@ -225,7 +235,7 @@ func cloneSection[T proto.Message](section T) T {
 	return proto.Clone(section).(T)
 }
 
-// Load reads JSON, YAML or TOML, applies defaults and validates bootstrap fields.
+// Load reads a JSON, YAML or TOML bootstrap document, applies defaults and validates its fields.
 func Load(path string) (*Config, error) {
 	var cfg = new(Config)
 	if strings.TrimSpace(path) == "" {
@@ -263,27 +273,10 @@ func Load(path string) (*Config, error) {
 	if err := k.Load(confmap.Provider(fields, ""), nil); err != nil {
 		return cfg, errors.New("load bootstrap configuration failed")
 	}
-	allowed := map[string]bool{}
-	for key := range defaults {
-		allowed[key] = true
-	}
-	if err = applyEnvironment(k, allowed); err != nil {
-		return cfg, err
-	}
 	for _, key := range k.Keys() {
-		if !allowed[key] {
+		if _, ok := defaults[key]; !ok {
 			return cfg, fmt.Errorf("unknown bootstrap configuration key %q", key)
 		}
-	}
-	if _, err := strconv.Atoi(fmt.Sprint(k.Get("p2p.retryLimit"))); err != nil {
-		return cfg, errors.New("spec.p2p.retryLimit must be an integer")
-	}
-	logFields := make(map[string]any)
-	for key := range cfg.logDefaults() {
-		logFields[key] = k.Get(key)
-	}
-	if err = cfg.validateLogFields(logFields); err != nil {
-		return cfg, err
 	}
 	if err = k.UnmarshalWithConf("", &cfg, koanf.UnmarshalConf{DecoderConfig: &mapstructure.DecoderConfig{
 		TagName: "json", ErrorUnused: true,

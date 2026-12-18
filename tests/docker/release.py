@@ -116,15 +116,55 @@ class Lab:
         with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as file:
             file.write(body)
 
+    def create_key_file(self, path):
+        with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as file:
+            file.write(secrets.token_bytes(32))
+
+    def manager_config(self, *, key_file=None):
+        runtime = self.directory / "manager"
+        runtime.mkdir(mode=0o700)
+        dsn = f"root:{self.password}@tcp(admindb:3306)/xdts_manager"
+        config = f"""apiVersion: core.mysql.xdts.io/v1alpha1
+kind: ManagerConfiguration
+spec:
+  p2p:
+    listen: ":2088"
+    advertise: tls://manager:2088
+  log:
+    level: debug
+  manager:
+    listen: ":8080"
+    adminUsername: admin
+    adminPassword: {json.dumps(self.admin)}
+    schemaDSN: {json.dumps(dsn)}
+"""
+        if key_file:
+            self.create_key_file(runtime / key_file)
+            config += f"    credentialKeyFile: {json.dumps(key_file)}\n"
+        self.secret_file(runtime / "manager.yaml", config)
+
+    def configure_node(self, runtime, *, shared_storage_dsn=None):
+        path = runtime / "node.yaml"
+        # The deployment archive already contains enrollment, network settings and the SQLite path.
+        lines = path.read_text().splitlines(keepends=True)
+        spec = lines.index("spec:\n") + 1
+        first_setting = lines[spec]
+        indent = " " * (len(first_setting) - len(first_setting.lstrip()))
+        lines.insert(spec, f"{indent}log: {{level: debug}}\n")
+        if shared_storage_dsn:
+            storage = next(index + 1 for index, line in enumerate(lines) if line.strip() == "storage:")
+            first_storage_setting = lines[storage]
+            indent = " " * (len(first_storage_setting) - len(first_storage_setting.lstrip()))
+            lines[storage:storage] = [f"{indent}mysqlDSN: {json.dumps(shared_storage_dsn)}\n",
+                                      f"{indent}keyFile: state.key\n"]
+        path.write_text("".join(lines))
+
     def setup(self):
         for network in (self.core, self.edge):
             self.docker("network", "create", "--label", f"io.xdts.release={self.name}", network)
             self.networks.append(network)
         mysql_env = self.directory / "mysql.env"
         self.secret_file(mysql_env, f"MYSQL_ROOT_PASSWORD={self.password}\nMYSQL_ROOT_HOST=%\n")
-        admin_env = self.directory / "manager.env"
-        self.secret_file(admin_env, f"DTS_MANAGER_ADMIN_PASSWORD={self.admin}\n"
-                         f"DTS_MANAGER_SCHEMA_DSN=root:{self.password}@tcp(admindb:3306)/xdts_manager\n")
         ready = {"admindb": "xdts_manager"}
         for index, role in enumerate((*ROLES, "admindb"), start=1):
             is_business = role in ROLES
@@ -144,19 +184,8 @@ class Lab:
         with ThreadPoolExecutor() as pool:
             list(pool.map(self.wait_database, ready.items()))
 
-        runtime = self.directory / "manager"
-        runtime.mkdir(mode=0o700)
-        (runtime / "manager.yaml").write_text("""apiVersion: core.mysql.xdts.io/v1alpha1
-kind: ManagerConfiguration
-spec:
-  p2p:
-    listen: ":2088"
-    advertise: tls://manager:2088
-  manager:
-    listen: ":8080"
-    adminUsername: admin
-""")
-        self.peer("manager", self.options.binary, admin_env)
+        self.manager_config()
+        self.peer("manager", self.options.binary)
         self.wait_manager()
         self.login()
 
@@ -170,6 +199,7 @@ spec:
             package = self.call(route, {})
             with tarfile.open(fileobj=io.BytesIO(package), mode="r:gz") as archive:
                 archive.extractall(runtime, filter="data")
+            self.configure_node(runtime)
             binary = self.options.legacy_binary if role == self.options.legacy_node else self.options.binary
             self.peer(role, binary or self.options.binary)
 
@@ -213,14 +243,12 @@ spec:
                                       "consistent_snapshot" if edge == "ad" else "segmented_replay"}})
             self.pipelines[edge] = pipeline["id"]
 
-    def peer(self, role, binary, admin_env=None):
+    def peer(self, role, binary):
         command = role if role in {"manager", "relay"} else "node"
-        env = ("--env-file", str(admin_env), "-p", "127.0.0.1::8080") if admin_env else (
-            "-e", f"DTS_P2P_ADVERTISE=tls://{role}:2088")
+        ports = ("-p", "127.0.0.1::8080") if role == "manager" else ()
         self.run(role, self.edge if role == "d" else self.core,
                  "-v", f"{self.directory / role}:/runtime", "-v", f"{binary}:/xdts:ro",
-                 "-w", "/runtime", "--entrypoint", "/xdts", "-e", "DTS_LOG_LEVEL=debug", *env,
-                 self.options.runtime_image, command, "--config", f"{command if command == 'manager' else 'node'}.yaml")
+                 "-w", "/runtime", "--entrypoint", "/xdts", *ports, self.options.runtime_image, command)
         if role in {"manager", "relay"}:
             self.docker("network", "connect", "--alias", role, self.edge, self.container(role))
 

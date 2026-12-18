@@ -5,14 +5,14 @@ import (
 	bootstrapconfig "xdts.io/mysql/internal/config"
 )
 
-// ManagerOptions owns command flags and the manager configuration loader.
+// ManagerOptions loads the manager configuration from a configuration file.
 type ManagerOptions struct {
 	bootstrapOptions
 }
 
 // Config loads and validates settings for the manager role.
-func (o *ManagerOptions) Config() (*appconfig.Config, error) {
-	cfg, err := o.load()
+func (o *ManagerOptions) Config(path string) (*appconfig.Config, error) {
+	cfg, err := o.load(path)
 	if err != nil {
 		return nil, err
 	}
@@ -25,5 +25,5 @@ func (o *ManagerOptions) Config() (*appconfig.Config, error) {
 // NewManagerOptions prepares independent manager options with a replaceable loader.
 // A nil loader selects the process bootstrap configuration loader.
 func NewManagerOptions(loadConfig func(string) (*bootstrapconfig.Config, error)) *ManagerOptions {
-	return &ManagerOptions{bootstrapOptions: newBootstrapOptions(loadConfig)}
+	return &ManagerOptions{bootstrapOptions: bootstrapOptions{loader: loadConfig}}
 }

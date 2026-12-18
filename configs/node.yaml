@@ -12,3 +12,12 @@ spec:
     name: node-1
     # 首次注册使用部署包中的一次性令牌，后续启动复用本地身份。
     enrollmentToken: v1.<nonce>.<expires>.<mac>
+    # 业务库 SQL 连接总预算，0 为关闭。
+    # sqlMaxOpen: 128
+    # 允许目标库写入在事务内突发。
+    # transactionWriteBurst: true
+    storage:
+      path: data/node-1/runtime.db
+      # 主备共享状态需配置专用 MySQL 库，两个副本使用内容相同的私有 32 字节密钥。
+      # mysqlDSN: "xdts_node:replace-with-database-password@tcp(127.0.0.1:3306)/xdts_node?parseTime=true"
+      # keyFile: state.key

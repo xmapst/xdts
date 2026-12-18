@@ -10,7 +10,7 @@ import (
 
 func TestScopedRestartWaitsForWorkersToDrain(t *testing.T) {
 	boot := bootstrap()
-	n, err := newRuntimeOwner(boot, testStorage(t), &testBus{})
+	n, err := newRuntimeOwner(boot, testStorage(t), &testBus{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

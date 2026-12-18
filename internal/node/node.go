@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"xdts.io/mysql/internal/engine/database"
 	"xdts.io/mysql/internal/store"
 	"xdts.io/mysql/internal/transport"
 	corev1alpha1 "xdts.io/mysql/proto/core/v1alpha1"
@@ -21,6 +22,7 @@ import (
 // Each runtime restores its own durable state before any business worker starts.
 type Node struct {
 	bus        transport.Bus
+	sqlBudget  *database.Budget
 	control    *nodeControl
 	supervisor *supervisor
 	reporter   *reporter
@@ -36,6 +38,9 @@ func (n *Node) Ready() <-chan struct{} { return n.ready }
 
 // LogWriter accepts filtered JSON records into the static log collector's mailbox.
 func (n *Node) LogWriter() io.Writer { return n.control.owner.LogWriter() }
+
+// SQLBudgetStats reports usage of the node's datasource connection limit.
+func (n *Node) SQLBudgetStats() database.BudgetStats { return n.sqlBudget.Stats() }
 
 // Run owns the node lifetime. Producers and subscriptions must release their
 // stores before the caller can close the transport. Local log writes remain
@@ -136,24 +141,28 @@ func New(cfg *corev1alpha1.NodeBootstrap, storage store.Interface, bus transport
 		return nil, errors.New("node transport requires a durable report spool")
 	}
 	cfg = cfg.DeepCopy()
-	if err := prepareModuleStorage(cfg, storage, bus); err != nil {
+	sqlBudget, err := database.NewBudget(cfg.GetSqlMaxOpen())
+	if err != nil {
+		return nil, err
+	}
+	if err := prepareModuleStorage(cfg, storage, bus, sqlBudget); err != nil {
 		return nil, err
 	}
 	scoped, err := store.NewScope(storage, "node/control")
 	if err != nil {
 		return nil, err
 	}
-	owner, err := newRuntimeOwner(cfg, scoped, bus)
+	owner, err := newRuntimeOwner(cfg, scoped, bus, sqlBudget)
 	if err != nil {
 		return nil, err
 	}
 	reports := newReporter(cfg, spool, owner.state.Config.Revision)
-	supervisor, err := newSupervisor(cfg, storage, bus, reports, owner.state.MetricEpoch, owner.state.pipelineIDs())
+	supervisor, err := newSupervisor(cfg, storage, bus, sqlBudget, reports, owner.state.MetricEpoch, owner.state.pipelineIDs())
 	if err != nil {
 		return nil, err
 	}
 	owner.bindReporter(reports)
 	control := newNodeControl(owner, supervisor, reports)
-	node := &Node{bus: bus, control: control, supervisor: supervisor, reporter: reports, logs: newLogCollector(owner.logs, reports, &owner.logLoss), peer: newPeerModule(cfg, bus, owner, supervisor), ready: make(chan struct{})}
+	node := &Node{bus: bus, sqlBudget: sqlBudget, control: control, supervisor: supervisor, reporter: reports, logs: newLogCollector(owner.logs, reports, &owner.logLoss), peer: newPeerModule(cfg, bus, owner, supervisor), ready: make(chan struct{})}
 	return node, nil
 }

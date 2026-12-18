@@ -76,7 +76,7 @@ func TestTargetTransformsOverlapAndReuseJournal(t *testing.T) {
 	bus := &stageBus{ready: make(chan string, 3)}
 	boot := bootstrap()
 	boot.Id = "target"
-	n, err := newRuntimeOwner(boot, testStorage(t), bus)
+	n, err := newRuntimeOwner(boot, testStorage(t), bus, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

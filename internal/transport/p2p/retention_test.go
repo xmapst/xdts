@@ -19,7 +19,7 @@ func TestSharedInboxReceiptRetention(t *testing.T) {
 		t.Skip("requires a dedicated empty MySQL test database")
 	}
 	ctx := t.Context()
-	key, err := credential.Local("XDTS_TEST_P2P_NODE_MYSQL_KEY", filepath.Join(t.TempDir(), "key"))
+	key, err := credential.Local(os.Getenv("XDTS_TEST_P2P_NODE_MYSQL_KEY"), filepath.Join(t.TempDir(), "key"))
 	if err != nil {
 		t.Fatal(err)
 	}

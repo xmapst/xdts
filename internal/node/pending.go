@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"google.golang.org/protobuf/proto"
+
 	"xdts.io/mysql/internal/engine"
 	"xdts.io/mysql/internal/store"
 	core "xdts.io/mysql/proto/core/v1alpha1"
@@ -30,7 +31,7 @@ func (n *runtimeOwner) capturePending(ctx context.Context, fail context.CancelCa
 	if !ok {
 		return nil, errors.New("pending event store unavailable")
 	}
-	reader, err := engine.New(pc, engine.WithStore(n.store))
+	reader, err := n.openEngine(pc, engine.WithStore(n.store))
 	if err != nil {
 		return nil, err
 	}

@@ -37,7 +37,7 @@ func (p *pace) wait(ctx context.Context, rate int64, count int) error {
 // WithTransactionWriteBurst allows a source transaction to spend its reserved
 // write budget together. The default strict QPS pacing remains unchanged.
 func WithTransactionWriteBurst() Option {
-	return func(e *Engine) { e.transactionWriteBurst = true }
+	return func(options *engineOptions) { options.transactionWriteBurst = true }
 }
 
 type writeReservationKey struct{}

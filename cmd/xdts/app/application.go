@@ -31,7 +31,7 @@ func (e *serviceError) Error() string { return e.cause.Error() }
 // Unwrap exposes the cause for error matching.
 func (e *serviceError) Unwrap() error { return e.cause }
 
-// NewCommand builds a new command tree with independently owned flags.
+// NewCommand builds a new command tree for an independent invocation.
 func (a *Application) NewCommand() *cobra.Command {
 	root := &cobra.Command{
 		Use:           "xdts",

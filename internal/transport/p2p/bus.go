@@ -293,7 +293,7 @@ func NewRelay(config Config) (*Bus, error) {
 
 // NewNode starts a peer whose unprocessed deliveries survive process restarts.
 func NewNode(config Config) (*Bus, error) {
-	return newNode(config, func() (*inbox, error) { return openInbox(config.StoragePath) })
+	return newNode(config, func() (*inbox, error) { return openInbox(config.StoragePath, config.StorageKeyFile) })
 }
 
 // NewSharedNode runs the active instance of a logical Node against its fenced
