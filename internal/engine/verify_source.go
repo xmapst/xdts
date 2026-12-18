@@ -433,7 +433,7 @@ func (e *Engine) digestSourceTable(ctx context.Context, conn *sql.Conn, table *v
 	values := make([]*valuev1alpha1.SQLValue, len(table.shape.columns))
 	candidate := table.candidate
 	processor := e.luaProcessors[candidate.pair.Pair.Id]
-	return readVerifyTable(ctx, conn, table.query, limit, func(names []string, raw []any) error {
+	visit := func(names []string, raw []any) error {
 		after, err := table.meta.definition.DecodeSQLRow(names, raw)
 		if err != nil {
 			return unsupported("a row of the table cannot be decoded")
@@ -460,7 +460,18 @@ func (e *Engine) digestSourceTable(ctx context.Context, conn *sql.Conn, table *v
 			collect(image)
 		}
 		return nil
-	})
+	}
+	if processor == nil && len(table.keys) == 1 && len(table.shape.keys) == 1 && table.shape.keys[0] >= 0 && table.shape.keys[0] < len(table.sourceColumns) && strings.EqualFold(table.keys[0], table.sourceColumns[table.shape.keys[0]]) {
+		key := table.sourceColumns[table.shape.keys[0]]
+		eligible, err := verifyRangeEligible(ctx, conn, candidate.schema, candidate.name, key, table.meta, table.shape, table.sourceColumns, filter, false)
+		if err != nil {
+			return err
+		}
+		if eligible {
+			return digestVerifyRange(ctx, conn, candidate.schema, candidate.name, key, table.query, table.meta, table.shape, limit, filter, visit)
+		}
+	}
+	return readVerifyTable(ctx, conn, table.query, limit, visit)
 }
 
 // VerifyDetailSource reads the rows of the source tables that lie in the buckets that differ, for each target

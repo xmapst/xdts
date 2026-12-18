@@ -55,10 +55,11 @@ func (e *Engine) verifyTargetConn(ctx context.Context) (*sql.Conn, error) {
 
 // verifyTargetTable is a target table that is ready to be read, with the columns as the table names them.
 type verifyTargetTable struct {
-	meta   tableMetadata
-	query  string
-	stored []string
-	shape  verifyShape
+	schema, name string
+	meta         tableMetadata
+	query        string
+	stored       []string
+	shape        verifyShape
 }
 
 // prepareVerifyTarget reads the definition of a target table and checks that it has the columns that the source side
@@ -86,7 +87,7 @@ func (e *Engine) prepareVerifyTarget(ctx context.Context, conn *sql.Conn, asked 
 	for _, column := range meta.definition.Columns() {
 		named[strings.ToLower(column)] = column
 	}
-	table := &verifyTargetTable{meta: meta, shape: verifyShape{columns: slices.Clone(asked.Columns), families: slices.Clone(asked.Families)}}
+	table := &verifyTargetTable{schema: asked.Schema, name: asked.Table, meta: meta, shape: verifyShape{columns: slices.Clone(asked.Columns), families: slices.Clone(asked.Families)}}
 	for index, column := range asked.Columns {
 		stored, exists := named[strings.ToLower(column)]
 		if !exists {
@@ -116,7 +117,7 @@ func (e *Engine) prepareVerifyTarget(ctx context.Context, conn *sql.Conn, asked 
 func (e *Engine) digestTargetTable(ctx context.Context, conn *sql.Conn, table *verifyTargetTable, limit uint64, filter verifyFilter, visit func(verifyImage)) error {
 	hasher := newVerifyHasher(table.shape)
 	values := make([]*valuev1alpha1.SQLValue, len(table.stored))
-	return readVerifyTable(ctx, conn, table.query, limit, func(names []string, raw []any) error {
+	visitRow := func(names []string, raw []any) error {
 		row, err := table.meta.definition.DecodeSQLRow(names, raw)
 		if err != nil {
 			return unsupported("a row of the target table cannot be decoded")
@@ -128,7 +129,18 @@ func (e *Engine) digestTargetTable(ctx context.Context, conn *sql.Conn, table *v
 			visit(image)
 		}
 		return nil
-	})
+	}
+	if len(table.shape.keys) == 1 && table.shape.keys[0] >= 0 && table.shape.keys[0] < len(table.stored) {
+		key := table.stored[table.shape.keys[0]]
+		eligible, err := verifyRangeEligible(ctx, conn, table.schema, table.name, key, table.meta, table.shape, table.stored, filter, false)
+		if err != nil {
+			return err
+		}
+		if eligible {
+			return digestVerifyRange(ctx, conn, table.schema, table.name, key, table.query, table.meta, table.shape, limit, filter, visitRow)
+		}
+	}
+	return readVerifyTable(ctx, conn, table.query, limit, visitRow)
 }
 
 // VerifyCompare digests each target table that the request carries, as the source side digested its source

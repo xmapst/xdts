@@ -70,10 +70,10 @@ type committedStateReader interface {
 	ReadState(context.Context, *statemodel.State) (uint64, error)
 }
 
-func (m *Manager) withRequestState(ctx context.Context, group []requestMessage, operation func() error) error {
+func (m *Manager) withRequestState(ctx context.Context, group []requestMessage, operation func(*statemodel.State) error) error {
 	reader, ok := m.store.(committedStateReader)
 	if !ok || slices.ContainsFunc(group, func(msg requestMessage) bool { return requestNeedsRollback(msg.Request) }) {
-		return m.withState(ctx, operation)
+		return m.withStateRollback(ctx, operation)
 	}
 	version, err := reader.ReadState(ctx, &m.state)
 	if err != nil {
@@ -84,7 +84,7 @@ func (m *Manager) withRequestState(ctx context.Context, group []requestMessage, 
 	}
 	m.readingCommitted = true
 	defer func() { m.readingCommitted = false }()
-	return operation()
+	return operation(nil)
 }
 
 // applyGroup processes requests in arrival order and replies only after a shared commit. A
@@ -102,11 +102,15 @@ func (m *Manager) applyGroup(group []requestMessage) ([]*runtimev1alpha1.Respons
 	bounded, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	var mutated, publish bool
-	err := m.withRequestState(bounded, group, func() error {
+	err := m.withRequestState(bounded, group, func(groupStart *statemodel.State) error {
 		mutated, publish = false, false
 		for i, message := range group {
 			req := message.Request
-			response, changed, err := m.handleRequestState(req, server.ExpectedRevision(message.Context), len(group) > 1)
+			var firstBefore *statemodel.State
+			if i == 0 {
+				firstBefore = groupStart
+			}
+			response, changed, err := m.handleRequestState(req, server.ExpectedRevision(message.Context), len(group) > 1, firstBefore)
 			if err != nil {
 				return err
 			}

@@ -19,7 +19,7 @@ import { CheckStatus, ConsistencyResults } from './ConsistencyResults'
 import { EntityEditor } from './EntityEditor'
 import { MetadataBrowser } from './MetadataBrowser'
 import { CommandEditor } from './CommandEditor'
-import { pipelineSelectNode, sourceOwnerNode } from '../selectors'
+import { pipelineRestartNodes, pipelineSelectNode, sourceOwnerNode } from '../selectors'
 import { ruleState } from '../alarm'
 import { LuaScriptHelp } from './LuaScriptHelp'
 import { LazyLuaEditor } from './LazyLuaEditor'
@@ -279,6 +279,7 @@ export function ResourcePage({ resource }: { resource: Resource }) {
     render: (entity) => {
       const selector = views && pipelineSelectNode(snapshot, entity.id)
       const view = views?.get(entity.id)
+      const restartNode = view && pipelineRestartNodes(snapshot, view.pipeline)[0]?.node
       const owner = resource === 'sources' ? sourceOwnerNode(snapshot, entity as DataSource) : undefined
       const title = referenceLabel(snapshot, resource, entity.id)
       const running = stateOf(entity) === 'START'
@@ -291,6 +292,7 @@ export function ResourcePage({ resource }: { resource: Resource }) {
         ['delete-keys', text.deleteKeys],
         ['reset-position', text.resetPosition],
         ['delete-position', text.deletePosition],
+        ['restart', text.restart],
       ] as const
       const permittedCommands = commands.filter(([action]) => canWrite(user, commandFeature(action), snapshot.roles))
       const more =
@@ -446,10 +448,11 @@ export function ResourcePage({ resource }: { resource: Resource }) {
                     )
                       return null
                     const blocked = action === 'delete-position' && view.channel?.status !== 'STOP'
+                    const executionNode = action === 'restart' ? restartNode : selector
                     return (
                       <MenuAction
                         key={action}
-                        disabled={busy || !selector || blocked}
+                        disabled={busy || !executionNode || blocked}
                         title={
                           blocked
                             ? text.deletePositionStop
@@ -460,10 +463,10 @@ export function ResourcePage({ resource }: { resource: Resource }) {
                                 : undefined
                         }
                         danger={
-                          action.startsWith('delete') || action.startsWith('reset') || action.startsWith('cancel')
+                          action === 'restart' || action.startsWith('delete') || action.startsWith('reset') || action.startsWith('cancel')
                         }
                         onClick={() => {
-                          if (selector) setCommandContext({ node: selector, action, pipeline: entity.id })
+                          if (executionNode) setCommandContext({ node: executionNode, action, pipeline: entity.id })
                         }}
                       >
                         {label}

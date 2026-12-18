@@ -38,19 +38,33 @@ func (m *Manager) withBackgroundState(ctx context.Context, operation func() erro
 }
 
 func (m *Manager) withState(ctx context.Context, operation func() error) error {
+	return m.withStateRollback(ctx, func(_ *statemodel.State) error { return operation() })
+}
+
+// withStateRollback shares the transaction's original mirror with its first
+// request. Later requests still need their own savepoints to undo rejected edits.
+func (m *Manager) withStateRollback(ctx context.Context, operation func(*statemodel.State) error) error {
 	storage, atomic := m.store.(atomicStateStore)
 	if !atomic {
-		return operation()
+		return operation(nil)
 	}
-	before, err := m.copyStateForRollback()
+	// Keep the original immutable even on a repository cache hit: map and
+	// slice mutations must affect only the working copy. A refresh may have
+	// replaced the mirror, so capture the request savepoint after loading.
+	original := m.state
+	err := storage.WithState(ctx, &m.state, func() error {
+		before := m.state
+		working, err := m.copyStateForRollback()
+		if err != nil {
+			return err
+		}
+		m.state = working
+		return operation(&before)
+	})
 	if err != nil {
-		return err
+		m.state = original
 	}
-	if err := storage.WithState(ctx, &m.state, operation); err != nil {
-		m.state = before
-		return err
-	}
-	return nil
+	return err
 }
 
 func (m *Manager) usesAtomicState() bool {
@@ -72,19 +86,31 @@ func (m *Manager) releaseLocalRequestState(req *runtimev1alpha1.Request) {
 
 // handleRequestState dispatches one request. With deferSave the caller owns the
 // single save for the group; a failed save restores the group's start state.
-func (m *Manager) handleRequestState(req *runtimev1alpha1.Request, expected *uint64, deferSave bool) (*runtimev1alpha1.Response, bool, error) {
+func (m *Manager) handleRequestState(req *runtimev1alpha1.Request, expected *uint64, deferSave bool, groupStart *statemodel.State) (*runtimev1alpha1.Response, bool, error) {
 	var before statemodel.State
 	rollback := requestNeedsRollback(req)
 	if rollback {
-		var err error
-		before, err = m.copyStateForRollback()
-		if err != nil {
-			return resources.Failure(500, "state copy failed"), false, nil
+		if groupStart != nil {
+			before = *groupStart
+		} else {
+			var err error
+			before, err = m.copyStateForRollback()
+			if err != nil {
+				return resources.Failure(500, "state copy failed"), false, nil
+			}
 		}
 	}
 	response, mutated := m.dispatchRequest(req, expected)
 	if rollback && response.Error != "" && !mutated {
 		m.state = before
+		if groupStart != nil && deferSave {
+			// Later requests must not write through the rollback mirror.
+			working, err := m.copyStateForRollback()
+			if err != nil {
+				return nil, false, err
+			}
+			m.state = working
+		}
 	}
 	if mutated && !deferSave {
 		if err := m.store.Save("manager", m.state); err != nil {

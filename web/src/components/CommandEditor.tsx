@@ -11,6 +11,7 @@ import { activeCommand } from '../operations'
 import { useKeyMetadata, inspectPipeline } from '../inspection'
 import { errorMessage } from '../api'
 import { KeyFields } from './KeyFields'
+import { pipelineRestartNodes } from '../selectors'
 import { Database } from 'lucide-react'
 
 // 保留源端键列顺序和原始行号，便于定位输入错误。
@@ -27,7 +28,7 @@ function parseKeys(columns: string[], valuesText: string) {
 }
 
 export function CommandEditor({
-  node,
+  node: defaultNode,
   initialAction = 'restart',
   initialPipeline = '',
   initialSource = '',
@@ -58,6 +59,13 @@ export function CommandEditor({
   const [testCommandID, setTestCommandID] = useState('')
   const user = useConsole((state) => state.user)
   const snapshot = useConsole((state) => state.snapshot)
+  const selectedPipeline = snapshot.pipelines.find((item) => item.id === pipeline)
+  const restartNodes = initialAction === 'restart' && initialPipeline && selectedPipeline
+    ? pipelineRestartNodes(snapshot, selectedPipeline)
+    : undefined
+  const [restartNodeID, setRestartNodeID] = useState(restartNodes?.length === 1 ? defaultNode.id : '')
+  const restartNode = restartNodes?.find(({ node }) => node.id === restartNodeID)
+  const node = restartNode?.node ?? defaultNode
   const busy = useConsole((state) => state.busy)
   const command = useConsole((state) => state.command)
   const navigate = useConsole((state) => state.navigate)
@@ -123,7 +131,6 @@ export function CommandEditor({
     }
   }
   const deletePositionAction = action === 'delete-position'
-  const selectedPipeline = snapshot.pipelines.find((item) => item.id === pipeline)
   const channel = snapshot.channels.find((item) => item.id === selectedPipeline?.channel_id)
   const system = snapshot.nodes.find((item) => item.id === node.id)?.system
   const boundedFullSync = fullSyncAction && !!selectedPipeline && !!system?.capabilities?.includes('bounded-full-sync')
@@ -178,6 +185,8 @@ export function CommandEditor({
       return ''
     }
     if (pipeline && !selectedPipeline) return '所选管道已不存在，请重新选择。'
+    if (restartNodes && !restartNodes.length) return '该管道没有已启用的执行节点。'
+    if (restartNodes && !restartNode && reviewing) return '执行节点已变化，请返回重新选择。'
     if (action === 'cancel-full-sync') return activeFullSync ? '' : text.cancelFullSyncNone
     if (activeHolding) return text.fullSyncBusy
     if (action === 'reset-position' && channel?.status === 'START')
@@ -210,6 +219,7 @@ export function CommandEditor({
     keyAction
   const waiting =
     loadingPosition || testPending ||
+    (!!restartNodes && !restartNode) ||
     (action === 'reset-position' && positionMode === 'latest' && readState !== 'read') ||
     (keyAction && (!lookup.target || !lookup.columns.length || !!lookup.error || !!lookup.loading))
   const options: { value: CommandAction; label: string }[] = [
@@ -341,7 +351,7 @@ export function CommandEditor({
             <dl className="confirmation">
               <div>
                 <dt>执行节点</dt>
-                <dd>{node.name}</dd>
+                <dd>{node.name}{restartNode && `（${restartNode.stages.join('、')}）`}</dd>
               </div>
               <div>
                 <dt>管道</dt>
@@ -515,6 +525,23 @@ export function CommandEditor({
           {scoped && selectedPipeline && (
             <div className="callout full-width wrap">
               {referenceLabel(snapshot, 'sources', selectedPipeline.source_id ?? '')} → {referenceLabel(snapshot, 'sources', selectedPipeline.target_id ?? '')}
+            </div>
+          )}
+          {restartNodes && restartNodes.length > 0 && (restartNodes.length > 1 || !restartNode) && (
+            <div className="form-field full-width">
+              <label htmlFor="command-restart-node">执行节点</label>
+              <select
+                id="command-restart-node"
+                value={restartNode?.node.id ?? ''}
+                required
+                disabled={busy}
+                onChange={(event) => { setRestartNodeID(event.target.value); setError('') }}
+              >
+                <option value="">{text.singleNodeRequired}</option>
+                {restartNodes.map(({ node, stages }) => (
+                  <option key={node.id} value={node.id}>{node.name}（{stages.join('、')}）</option>
+                ))}
+              </select>
             </div>
           )}
           {action === 'test-source' && testCommandID && (

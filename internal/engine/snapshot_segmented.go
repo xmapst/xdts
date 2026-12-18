@@ -74,6 +74,11 @@ func (e *Engine) SegmentedSnapshot(ctx context.Context, runID string, resume *Se
 	if err != nil {
 		return nil, err
 	}
+	release, err := e.databases.ReserveSourceSession(ctx, source)
+	if err != nil {
+		return nil, newDatabaseOperationError("snapshot source session unavailable", err)
+	}
+	defer release()
 	db, err := e.databases.Open(source)
 	if err != nil {
 		return nil, err

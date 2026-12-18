@@ -101,7 +101,7 @@ func (e *Engine) loadTracked(ctx context.Context, source *core.DataSource, recei
 		root = receipt
 	}
 	o := store.Origin{Endpoint: source.Id, Receipt: receipt, Pipeline: e.config.Pipeline.Id, Node: e.config.Pairs[0].Source.NodeId, Transaction: root, Visited: path}
-	conn, err := openTracked(ctx, source)
+	conn, err := e.openTracked(ctx, source)
 	if err != nil {
 		return err
 	}
@@ -300,12 +300,12 @@ func singleGTID(value string) (string, error) {
 
 // DML on cyclic edges uses go-mysql's native session to read OWN_GTID from
 // the very same COMMIT response. sql.Tx.Commit discards that response.
-func openTracked(ctx context.Context, source *core.DataSource) (*client.Conn, error) {
+func (e *Engine) openTracked(ctx context.Context, source *core.DataSource) (*client.Conn, error) {
 	cfg, err := database.NewConfig(source)
 	if err != nil {
 		return nil, err
 	}
-	conn, err := client.ConnectWithContext(ctx, cfg.Addr, cfg.User, cfg.Passwd, "", cfg.Timeout, func(c *client.Conn) error {
+	conn, err := e.databases.ConnectNative(ctx, cfg, func(c *client.Conn) error {
 		c.ReadTimeout, c.WriteTimeout = cfg.ReadTimeout, cfg.WriteTimeout
 		if cfg.TLSConfig == "true" {
 			c.SetTLSConfig(&tls.Config{ServerName: source.Host, MinVersion: tls.VersionTLS12})

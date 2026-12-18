@@ -5,12 +5,14 @@ import (
 	"errors"
 	"log/slog"
 	"os"
+	"time"
 
 	"github.com/spf13/cobra"
 
 	appconfig "xdts.io/mysql/cmd/xdts/app/config"
 	"xdts.io/mysql/cmd/xdts/app/options"
 	"xdts.io/mysql/internal/credential"
+	"xdts.io/mysql/internal/engine/database"
 	"xdts.io/mysql/internal/node"
 	"xdts.io/mysql/internal/store"
 	"xdts.io/mysql/internal/transport"
@@ -47,6 +49,10 @@ func (s *nodeService) Run(ctx context.Context, completed appconfig.CompletedConf
 	if err != nil {
 		return err
 	}
+	sqlLimit, err := database.SQLConnectionLimit()
+	if err != nil {
+		return err
+	}
 	peer := cfg.TransportConfig()
 	bootstrap := func(ctx context.Context) error {
 		enrolled, err := peer.Bootstrap(ctx)
@@ -70,6 +76,9 @@ func (s *nodeService) Run(ctx context.Context, completed appconfig.CompletedConf
 		return err
 	}
 	defer runtime.Finish(&result)
+	if sqlLimit > 0 {
+		slog.Info("node datasource SQL budget enabled", "max_open", sqlLimit)
+	}
 	stopWatch, err := cfg.WatchLevel(runtime.output.setLevel)
 	if err != nil {
 		return err
@@ -133,6 +142,28 @@ func (s *nodeService) Run(ctx context.Context, completed appconfig.CompletedConf
 		return err
 	}
 	slog.SetDefault(slog.New(runtime.output.Handler(worker.LogWriter(), slog.String("role", "node"), slog.String("node_id", cfg.Node.GetId()))))
+	if sqlLimit > 0 {
+		monitor, stop := context.WithCancel(ctx)
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			ticker := time.NewTicker(30 * time.Second)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-monitor.Done():
+					return
+				case <-ticker.C:
+					s := database.SQLBudgetStats()
+					slog.Info("node datasource SQL budget", "used", s.Used, "max_open", s.Limit,
+						"used_percent", 100*float64(s.Used)/float64(s.Limit), "waiting", s.Waiting,
+						"wait_total", s.Waits, "wait_ms_total", s.WaitNanos/1e6,
+						"timeout_total", s.Timeouts, "cancel_total", s.Canceled)
+				}
+			}
+		}()
+		defer func() { stop(); <-done }()
+	}
 	slog.Info("node starting", slog.String("node_id", cfg.Node.GetId()), slog.String("version", version))
 	if nodeState != nil {
 		return errors.Join(worker.Run(ctx), context.Cause(nodeState.Context()))

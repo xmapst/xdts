@@ -742,11 +742,19 @@ func (m *Manager) handleCommandRequest(req *runtimev1alpha1.Request) (*runtimev1
 		return resources.Failure(400, "only key commands carry keys"), false
 	}
 	if cmd.Action == "restart" {
+		// Restart only replays durable work; it must never carry a new position
+		// or source selection through the generic command endpoint.
+		if !cmd.Position.IsZero() || cmd.SourceId != "" || cmd.Verify != nil || cmd.Schema != "" || cmd.Table != "" {
+			return resources.Failure(400, "restart does not accept position or source arguments"), false
+		}
 		// A node that owns no stage of the pipeline can never acknowledge the
 		// restart, which would leave the command PENDING and block the
 		// pipeline's position commands and deletion.
 		if cmd.PipelineId != "" && !validation.NodeOwnsPipeline(m.state.Snapshot, req.Id, cmd.PipelineId) {
 			return resources.Failure(400, "node does not own pipeline"), false
+		}
+		if cmd.PipelineId != "" && m.restarting(req.Id, cmd.PipelineId) {
+			return resources.Failure(409, "pipeline restart is already in progress on this node"), false
 		}
 		for _, existing := range m.state.Snapshot.Commands {
 			if holdsPipeline(existing.Action) && isActiveCommand(existing.Status) && (existing.PipelineId == cmd.PipelineId || cmd.PipelineId == "" && validation.NodeOwnsPipeline(m.state.Snapshot, req.Id, existing.PipelineId)) {

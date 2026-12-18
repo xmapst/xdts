@@ -125,7 +125,7 @@ func (table *snapshotTable) readMetadata(ctx context.Context, conn *sql.Conn) er
 
 // readTableDefinition reads the columns of a table from the server, in their order, with the type of each and
 // whether it belongs to the primary key.
-func readTableDefinition(ctx context.Context, conn *sql.Conn, schema, name string) (tableMetadata, error) {
+func readTableDefinition(ctx context.Context, conn sqlRowsQuerier, schema, name string) (tableMetadata, error) {
 	columns, err := conn.QueryContext(ctx, "SELECT COLUMN_NAME,COLUMN_KEY,DATA_TYPE,COLUMN_TYPE FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA=? AND TABLE_NAME=? ORDER BY ORDINAL_POSITION", schema, name)
 	if err != nil {
 		return tableMetadata{}, errors.New("snapshot table metadata unavailable")

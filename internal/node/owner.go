@@ -704,6 +704,11 @@ func (n *runtimeOwner) handleEnvelope(ctx context.Context, envelope *runtimev1al
 		}
 		switch cmd.Action {
 		case "restart":
+			if cmd.PipelineId != "" && n.stopping[cmd.PipelineId] {
+				cmd.Status = "failed"
+				cmd.Message = "pipeline restart is already in progress"
+				break
+			}
 			oldWorkers := make([]worker, 0, 2)
 			n.stopping[cmd.PipelineId] = true
 			for _, prefix := range []string{"source/", "pipeline/"} {

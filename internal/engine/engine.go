@@ -32,6 +32,7 @@ import (
 // copy; it never reads manager or node mutable state.
 type Engine struct {
 	limits                  *limits
+	transactionWriteBurst   bool
 	applyDelay              int64
 	hasApply, keylessWarned bool
 	loopFiltered            uint64
@@ -553,17 +554,23 @@ func (e *Engine) loadTarget(ctx context.Context, source *corev1alpha1.DataSource
 	if err != nil {
 		return err
 	}
-	// Pay the previous transaction's outstanding delay before taking a
-	// connection or locks. Each actual write still enforces the strict QPS cap.
-	if e.limits != nil && e.config.Pipeline.Parameters.MaxWriteQps > 0 {
+	rate := e.config.Pipeline.Parameters.MaxWriteQps
+	if e.transactionWriteBurst && !e.config.LoopProtected {
+		// Reserve burst capacity before taking a connection or locks.
+		ctx, err = e.reserveTransactionWrites(ctx, rate, len(events))
+		if err != nil {
+			return err
+		}
+	} else if e.limits != nil && rate > 0 {
+		// Strict mode pays the previous transaction's outstanding delay up front.
 		if delay := time.Until(e.limits.writes.next); delay > 0 && !waitFor(ctx, delay) {
 			return ctx.Err()
 		}
 	}
-	keyless := slices.ContainsFunc(events, func(r *datav1alpha1.RowEvent) bool { return len(r.Keys) == 0 })
 	if e.config.LoopProtected {
 		return e.loadTracked(ctx, source, receiptID, events, atomicReceipt)
 	}
+	keyless := slices.ContainsFunc(events, func(r *datav1alpha1.RowEvent) bool { return len(r.Keys) == 0 })
 	skipRows := e.config.Pipeline.Parameters.SkipLoadException
 	skipNoRow := e.config.Pipeline.Parameters.SkipNoRow
 	policy := e.config.Pipeline.Parameters.ConflictPolicy

@@ -34,11 +34,47 @@ func (p *pace) wait(ctx context.Context, rate int64, count int) error {
 	return nil
 }
 
+// WithTransactionWriteBurst allows a source transaction to spend its reserved
+// write budget together. The default strict QPS pacing remains unchanged.
+func WithTransactionWriteBurst() Option {
+	return func(e *Engine) { e.transactionWriteBurst = true }
+}
+
+type writeReservationKey struct{}
+type writeReservation struct{ remaining int }
+
+func (e *Engine) reserveTransactionWrites(ctx context.Context, rate int64, rows int) (context.Context, error) {
+	if !e.transactionWriteBurst || e.limits == nil || rate <= 0 || rows <= 0 {
+		return ctx, nil
+	}
+	if rows > int(^uint(0)>>1)/2 {
+		return ctx, errors.New("transaction write reservation overflow")
+	}
+	// A row can require a second write for an insert or conflict resolution.
+	// Unused slots are intentionally not refunded.
+	count := rows * 2
+	if err := e.limits.writes.wait(ctx, rate, count); err != nil {
+		return ctx, err
+	}
+	return context.WithValue(ctx, writeReservationKey{}, &writeReservation{remaining: count}), nil
+}
+
+func (l *limits) write(ctx context.Context, rate int64) error {
+	if reservation, ok := ctx.Value(writeReservationKey{}).(*writeReservation); ok && reservation.remaining > 0 {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		reservation.remaining--
+		return nil
+	}
+	return l.writes.wait(ctx, rate, 1)
+}
+
 func (e *Engine) beforeWrite(ctx context.Context) error {
 	if e.limits == nil {
 		return nil
 	}
-	return e.limits.writes.wait(ctx, e.config.Pipeline.Parameters.MaxWriteQps, 1)
+	return e.limits.write(ctx, e.config.Pipeline.Parameters.MaxWriteQps)
 }
 
 func (e *Engine) observeCommit(events []*data.RowEvent) {

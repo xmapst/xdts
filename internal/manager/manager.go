@@ -422,7 +422,9 @@ func (m *Manager) handleIncoming(first requestMessage) {
 	for len(group) < maxRequestGroup && group[len(group)-1].Request.Resource != "_node_reports" {
 		select {
 		case next := <-m.inbox:
-			if next.Request.Resource == "_node_reports" {
+			// Never pull a run of committed reads into an unrelated write
+			// transaction. Preserve arrival order and the independent report ACK.
+			if next.Request.Resource == "_node_reports" || requestNeedsRollback(next.Request) != requestNeedsRollback(first.Request) {
 				m.replyToGroup(group)
 				group = []requestMessage{next}
 				break

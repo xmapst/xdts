@@ -1,6 +1,8 @@
 package node
 
 import (
+	"os"
+
 	"xdts.io/mysql/internal/engine"
 	stagetask "xdts.io/mysql/internal/node/stage"
 	"xdts.io/mysql/internal/store"
@@ -12,7 +14,11 @@ import (
 // The checkpoint is ordered as the node orders it everywhere else, see positionAtLeast.
 func engineFactory(persistence store.Interface) func(*runtimev1alpha1.PipelineConfig) (stagetask.Processor, error) {
 	retention := engine.NewRetention(persistence, positionAtLeast)
+	options := []engine.Option{engine.WithStore(persistence), engine.WithRetention(retention)}
+	if os.Getenv("DTS_NODE_TRANSACTION_WRITE_BURST") == "true" {
+		options = append(options, engine.WithTransactionWriteBurst())
+	}
 	return func(pc *runtimev1alpha1.PipelineConfig) (stagetask.Processor, error) {
-		return engine.New(pc, engine.WithStore(persistence), engine.WithRetention(retention))
+		return engine.New(pc, options...)
 	}
 }

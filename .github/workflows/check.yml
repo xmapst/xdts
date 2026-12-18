@@ -36,5 +36,14 @@ jobs:
         env:
           XDTS_TEST_MYSQL_PORT: ${{ job.services.mysql.ports[3306] }}
           XDTS_TEST_MYSQL_PASSWORD: local_test_only
-      - run: go test -race ./internal/engine ./internal/manager/...
+      - run: go test -race ./internal/engine ./internal/engine/database ./internal/manager/...
+        env:
+          DTS_NODE_SQL_MAX_OPEN: '16'
+          XDTS_TEST_MYSQL_PORT: ${{ job.services.mysql.ports[3306] }}
+          XDTS_TEST_MYSQL_PASSWORD: local_test_only
       - run: make all
+      - run: cd web && npx playwright install --with-deps chromium --only-shell
+      - run: npm --prefix web run test:e2e
+        env:
+          XDTS_TEST_MYSQL_PORT: ${{ job.services.mysql.ports[3306] }}
+          XDTS_TEST_MYSQL_PASSWORD: local_test_only

@@ -38,6 +38,19 @@ export function pipelineSelectNode(snapshot: Snapshot, pipelineID: string): Node
   return snapshot.nodes.find(node => node.id === pipeline.select_nodes[0] && node.enabled)
 }
 
+export function pipelineRestartNodes(snapshot: Snapshot, pipeline: Pipeline): { node: Node; stages: string[] }[] {
+  const assignments = [
+    { nodes: pipeline.select_nodes, stage: '采集' },
+    { nodes: pipeline.extract_nodes, stage: '抽取' },
+    { nodes: pipeline.load_nodes, stage: '装载' },
+  ]
+  return snapshot.nodes.flatMap(node => {
+    if (!node.enabled) return []
+    const stages = assignments.filter(({ nodes }) => nodes?.includes(node.id)).map(({ stage }) => stage)
+    return stages.length ? [{ node, stages }] : []
+  })
+}
+
 export function observedSelector(snapshot: Snapshot, pipeline: Pipeline): NodeStatus | undefined {
   return snapshot.statuses.filter(status => status.pipeline_id === pipeline.id && status.stage === 'SELECT' && status.status === 'RUNNING' && (status.epoch ?? 0) === (pipeline.parameters.position_epoch ?? 0) && (pipeline.select_nodes ?? []).includes(status.node_id) && snapshot.nodes.some(node => node.id === status.node_id && node.enabled && node.status === 'ONLINE'))
     .reduce<NodeStatus | undefined>((highest, status) => !highest || (status.generation ?? 0) > (highest.generation ?? 0) || (status.generation ?? 0) === (highest.generation ?? 0) && status.at > highest.at ? status : highest, undefined)

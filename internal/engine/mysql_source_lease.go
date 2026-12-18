@@ -215,6 +215,11 @@ func (e *Engine) runLeasedSource(ctx context.Context, start *corev1alpha1.Positi
 	if len(e.config.Pairs) == 0 {
 		return errors.New("pipeline has no pairs")
 	}
+	release, err := e.databases.ReserveSourceSession(ctx, e.config.Pairs[0].Source)
+	if err != nil {
+		return newDatabaseOperationError("source election session unavailable", err)
+	}
+	defer release()
 	lease, err := e.acquireSourceLease(ctx)
 	if err != nil {
 		return err

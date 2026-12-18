@@ -140,6 +140,11 @@ func (e *Engine) syncKeys(ctx context.Context, runID string, request KeyRequest,
 	if pair == nil {
 		return result, permanentError("the pipeline does not synchronize that table")
 	}
+	release, err := e.databases.ReserveSourceSession(ctx, source)
+	if err != nil {
+		return result, newDatabaseOperationError("key source session unavailable", err)
+	}
+	defer release()
 	db, err := e.databases.Open(source)
 	if err != nil {
 		return result, err

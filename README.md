@@ -52,6 +52,25 @@ flowchart LR
 
 ## 启动
 
+### 节点业务库 SQL 连接预算（可选）
+
+启动节点前可设置 `DTS_NODE_SQL_MAX_OPEN=128`。未设置或为 `0` 时关闭预算；启用时允许 2–65535，修改后重启生效。预算按节点进程计数，涵盖连接池及双向同步的独立写入连接，包括拨号中、使用中和空闲的连接。各 worker 的业务库 SQL 池仍独立，每池最多 4 个连接，启用预算后空闲约 1 秒开始回收。binlog 复制流、节点状态库、Manager 和 Relay 各自管理连接。
+
+预算耗尽时新拨号等待，受调用方期限及数据源 `timeout`（默认 10 秒）限制。持续采集、全量扫描及按键订正同时持有的源库会话最多占用总额度减一，剩余容量供租约检查、快照锁和目标写入使用。每条正在运行的 Binlog 采集管道会持有一条源库 SQL 会话，给它们和并发任务预留足够额度。短超时可能早于空闲回收。按数据库可用连接数扣除其他业务、复制流和运维预留后，再分配各节点的额度。
+
+### 监控、限速与恢复
+
+- 启用连接预算后，节点每 30 秒记录 `node datasource SQL budget`，包括占用 `used`、上限 `max_open`、百分比 `used_percent`、排队数 `waiting` 和进程启动以来的 `wait_total`、`wait_ms_total`、`timeout_total`、`cancel_total`。只统计等待连接额度的时间，不含网络、认证和查询。
+- 默认严格执行逐条写入 QPS。仅当目标库允许事务内突发时，启动节点前设置 `DTS_NODE_TRANSACTION_WRITE_BURST=true`。普通目标行写入在获取连接前按每行两次写入预留时间，允许当前事务集中执行，下一事务等待剩余额度；未用完不返还，超额写入仍等待。大批量 INSERT 可能因此降低持续吞吐。不会拆分事务，环路控制等其他路径仍按原规则执行。
+- 目标故障修复后，可在管道操作菜单选择重启，核对执行节点与管道后确认。该入口复用原 `restart` 命令，不能指定新来源或位点，不清理积压、不强制确认；节点仍在切换配置或执行互斥任务时可能拒绝。查看命令结果及后续 checkpoint 确认恢复，重启成功不等于数据已追平。
+- 一致性明细比较对稀疏差异（至少 16 桶，选中不超过四分之一）且具备单列整数主键的 InnoDB 表，按端独立开启只读可重复读事务，分 8192 键一页，按每组最多 256 键查询命中行。源端有脚本或键不匹配等情况走原路径。仍扫描主键并计入行数上限，不保证物理磁盘读取同比减少；两端没有全局共享快照。
+
+### 自动化验收
+
+在隔离的 MySQL 8.0 实例上创建空库 `xdts_test` 及仅访问该库的 `integration` 账号，设置 `XDTS_TEST_MYSQL_PORT` 和 `XDTS_TEST_MYSQL_PASSWORD`。执行 `make check`、`go test -race ./...`、`make all`。浏览器用例会在临时目录启动真实 Manager（回环端口 18083、18084），需全新的测试库，执行 `cd web && npx playwright install chromium --only-shell && npm run test:e2e`。不要使用生产数据库。`go test -v ./internal/engine -run TestMySQLRangePagesAndTransfer -count=1` 比较相同数据的 MySQL 会话发送字节。`go test -race ./internal/node ./internal/transport/p2p -run TestRecoveryFault -count=3` 检验分区积压、持久队列重开、重复投递及乱序确认。
+
+### 启动准备
+
 工具链为 Go 1.27.3 和 Node.js 26。先为 Manager 建立空的专用 MySQL 库和独立账号。通过运行环境提供 `DTS_MANAGER_SCHEMA_DSN` 和 `DTS_MANAGER_ADMIN_PASSWORD`，也可以在本机私有配置的 `spec.manager` 下填写 `schemaDSN` 和 `adminPassword`。首次启动后管理员账号以管理库为准。
 
 示例的 `spec.p2p.advertise` 为 `tls://127.0.0.1:8081`，仅适合同机试用。跨机器部署请在首次生成部署包前改成节点可达的地址，例如 `tls://manager.example.org:8081`。部署目录需可写且持久化。生产环境请单独配置[控制台 HTTPS](#控制台-tls-与登录防护)。

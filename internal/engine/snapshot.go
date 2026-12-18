@@ -64,6 +64,11 @@ func (e *Engine) SnapshotStream(ctx context.Context, attemptID string, started f
 	if err != nil {
 		return position, err
 	}
+	release, err := e.databases.ReserveSourceSession(ctx, source)
+	if err != nil {
+		return position, newDatabaseOperationError("snapshot source session unavailable", err)
+	}
+	defer release()
 	db, err := e.databases.Open(source)
 	if err != nil {
 		return position, err

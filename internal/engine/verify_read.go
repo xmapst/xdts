@@ -135,7 +135,17 @@ func (e *verifyLimitError) Error() string { return e.reason }
 // so is a value of more than maxVerifyValue bytes, or a table of more than maxVerifyTableBytes. The statement
 // asks for one row more than limit, so that the server itself stops sending when the table is too large.
 func readVerifyTable(ctx context.Context, conn *sql.Conn, query string, limit uint64, visit func(names []string, values []any) error) error {
-	rows, err := conn.QueryContext(ctx, query+" LIMIT "+strconv.FormatUint(limit+1, 10))
+	return readVerifyRows(ctx, conn, query, limit, &verifyReadState{}, visit)
+}
+
+type verifyReadState struct{ received uint64 }
+
+type sqlRowsQuerier interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}
+
+func readVerifyRows(ctx context.Context, conn sqlRowsQuerier, query string, limit uint64, state *verifyReadState, visit func(names []string, values []any) error, args ...any) error {
+	rows, err := conn.QueryContext(ctx, query+" LIMIT "+strconv.FormatUint(limit+1, 10), args...)
 	if err != nil {
 		return newDatabaseOperationError("check table read failed", err)
 	}
@@ -144,7 +154,7 @@ func readVerifyTable(ctx context.Context, conn *sql.Conn, query string, limit ui
 	if err != nil {
 		return newDatabaseOperationError("check table read failed", err)
 	}
-	var seen, received uint64
+	var seen uint64
 	values := make([]any, len(names))
 	pointers := make([]any, len(names))
 	for index := range values {
@@ -172,9 +182,9 @@ func readVerifyTable(ctx context.Context, conn *sql.Conn, query string, limit ui
 			if size > maxVerifyValue {
 				return &verifyLimitError{reason: "a value of the table is larger than " + strconv.Itoa(maxVerifyValue>>20) + " MiB"}
 			}
-			received += uint64(size) + 8
+			state.received += uint64(size) + 8
 		}
-		if received > maxVerifyTableBytes {
+		if state.received > maxVerifyTableBytes {
 			return &verifyLimitError{reason: "the table is larger than " + strconv.Itoa(maxVerifyTableBytes>>30) + " GiB"}
 		}
 		if err = visit(names, values); err != nil {
